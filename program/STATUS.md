@@ -118,7 +118,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 7.1 | README with separate getting-started paths, the guarantee table and the threat model | todo | |
+| 7.1 | README with separate getting-started paths, the guarantee table and the threat model | done | `README.md`: what mailgate protects against per agent app, setup without and with a terminal, the policy, tools, how it works, known limits, development and live-test markers |
 | 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | todo | |
 | 7.3 | Public release v0.1.0 | blocked | Pablo's go |
 | 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
