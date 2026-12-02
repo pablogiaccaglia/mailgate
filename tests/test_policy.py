@@ -94,6 +94,7 @@ FAIL_CLOSED = {
     "default profile missing": (lambda d: d.update(default_profile="admin"), "'default_profile'"),
     "no profiles": (lambda d: d.update(profiles={}), "at least one profile"),
     "bad uuid": (lambda d: d["accounts"]["Work"].update(uuid="not-a-uuid"), "'uuid'"),
+    "missing uuid": (lambda d: d["accounts"]["Work"].pop("uuid"), "not pinned"),
     "unknown limit": (lambda d: d.update(limits={"max_results": 5}), "unknown key"),
     "limit not positive": (lambda d: d.update(limits={"page_size": 0}), "at least 1"),
     "limit as boolean": (lambda d: d.update(limits={"page_size": True}), "at least 1"),

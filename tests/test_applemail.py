@@ -169,7 +169,7 @@ def test_order_and_paging(backend):
 def test_gate_over_the_real_backend(backend):
     policy = parse_policy({
         "version": 1,
-        "accounts": {"Work": {"max": ["read"]}, "Gmail": {"max": ["read"]}},
+        "accounts": {"Work": {"uuid": WORK, "max": ["read"]}, "Gmail": {"uuid": GMAIL, "max": ["read"]}},
         "default_profile": "p",
         "profiles": {"p": {"accounts": {
             "Work": {"capabilities": ["read"], "mailboxes": {"mode": "all_except", "names": ["HR"]}},
@@ -244,7 +244,7 @@ def test_label_to_an_unknown_mailbox_hides_the_message(backend, index):
     summary = backend.summary(201)
     assert "<unknown mailbox 99>" in summary.mailboxes
     policy = parse_policy({
-        "version": 1, "accounts": {"Gmail": {"max": ["read"]}}, "default_profile": "p",
+        "version": 1, "accounts": {"Gmail": {"uuid": GMAIL, "max": ["read"]}}, "default_profile": "p",
         "profiles": {"p": {"accounts": {"Gmail": {"capabilities": ["read"]}}}},
     })
     assert Gate(policy, backend).check(summary) is None

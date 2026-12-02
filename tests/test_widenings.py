@@ -4,7 +4,8 @@ from mailgate.policy import parse_policy, widenings
 
 BASE = {
     "version": 1,
-    "accounts": {"Work": {"max": ["read", "draft", "send", "flag"]}, "Home": {"max": ["read"]}},
+    "accounts": {"Work": {"uuid": "6F1C2A3B-0000-4000-8000-000000000001", "max": ["read", "draft", "send", "flag"]},
+                 "Home": {"uuid": "6F1C2A3B-0000-4000-8000-000000000002", "max": ["read"]}},
     "default_profile": "p",
     "profiles": {"p": {"accounts": {
         "Work": {"capabilities": ["read"], "mailboxes": {"mode": "only", "names": ["INBOX"]}},
@@ -71,3 +72,28 @@ def test_looser_send_mode_and_new_recipients_are_wider():
 
 def test_no_old_policy_counts_everything():
     assert widenings(None, parse_policy(BASE)) == ["agents may now use Work (read)"]
+
+
+def test_repinned_account_is_wider():
+    out = changed(lambda d: d["accounts"]["Work"].update(uuid="6F1C2A3B-0000-4000-8000-0000000000AA"))
+    assert out == ["Work now means a different account in Mail than before"]
+
+
+def test_switch_from_all_except_to_only_is_wider_when_a_hidden_mailbox_is_listed():
+    before = copy.deepcopy(BASE)
+    work(before)["mailboxes"] = {"mode": "all_except", "names": ["HR"]}
+    listed_hidden = copy.deepcopy(before)
+    work(listed_hidden)["mailboxes"] = {"mode": "only", "names": ["INBOX", "HR"]}
+    listed_visible = copy.deepcopy(before)
+    work(listed_visible)["mailboxes"] = {"mode": "only", "names": ["INBOX"]}
+    assert widenings(parse_policy(before), parse_policy(listed_hidden)) == ["in Work more mailboxes become visible"]
+    assert widenings(parse_policy(before), parse_policy(listed_visible)) == []
+
+
+def test_removing_a_narrowing_override_is_wider():
+    before = copy.deepcopy(BASE)
+    work(before).update(capabilities=["read", "draft"], mailboxes={"mode": "all_except", "names": []},
+                        overrides={"Legal": ["read"]})
+    after = copy.deepcopy(before)
+    del work(after)["overrides"]
+    assert widenings(parse_policy(before), parse_policy(after)) == ["in Work/Legal agents may now also draft"]

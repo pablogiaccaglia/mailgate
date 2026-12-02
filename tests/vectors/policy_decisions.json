@@ -19,12 +19,14 @@
         "max": [
           "read",
           "draft"
-        ]
+        ],
+        "uuid": "6F1C2A3B-0000-4000-8000-000000000002"
       },
       "Archive": {
         "max": [
           "read"
-        ]
+        ],
+        "uuid": "6F1C2A3B-0000-4000-8000-000000000004"
       }
     },
     "default_profile": "assistant",

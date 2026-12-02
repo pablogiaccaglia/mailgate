@@ -234,11 +234,14 @@ def parse_policy(data: object) -> Policy:
         where = f"account {name!r}"
         if not name.strip():
             raise PolicyError("an account name in 'accounts' is empty")
-        body = _expect_keys(body, where, {"max"}, {"uuid"})
-        uuid = body.get("uuid")
-        if uuid is not None and (not isinstance(uuid, str) or not _UUID.match(uuid)):
+        if not isinstance(body, dict) or "uuid" not in body:
+            # Without Mail's identifier, a different account that later takes the same name would become visible.
+            raise PolicyError(f"{where} is not pinned to Mail's identifier ('uuid'); run 'mailgate policy pin'")
+        body = _expect_keys(body, where, {"max", "uuid"}, set())
+        uuid = body["uuid"]
+        if not isinstance(uuid, str) or not _UUID.match(uuid):
             raise PolicyError(f"{where}: 'uuid' must be the account identifier Mail shows, like 6F1C2A3B-…")
-        ceilings[name] = AccountCeiling(name, uuid.upper() if uuid else None, _capability_set(body["max"], where))
+        ceilings[name] = AccountCeiling(name, uuid.upper(), _capability_set(body["max"], where))
 
     if not isinstance(top["profiles"], dict) or not top["profiles"]:
         raise PolicyError("'profiles' must be a JSON object with at least one profile")
@@ -322,11 +325,20 @@ def load_policy(path: Path | None = None) -> Policy:
         raise PolicyError(f"no policy file at {target}; run 'mailgate setup' to create one") from None
     except OSError as exc:
         raise PolicyError(f"the policy file {target} cannot be read: {exc.strerror}") from None
+    except (UnicodeDecodeError, ValueError):
+        raise PolicyError("the policy file is not UTF-8 text") from None
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise PolicyError(f"the policy file is not valid JSON (line {exc.lineno}, column {exc.colno})") from None
-    return parse_policy(data)
+    except (RecursionError, ValueError):
+        raise PolicyError("the policy file is not valid JSON") from None
+    try:
+        return parse_policy(data)
+    except PolicyError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any other failure must also fail closed
+        raise PolicyError(f"the policy file cannot be used ({type(exc).__name__})") from None
 
 
 SEND_ORDER = {"draft_only": 0, "confirm": 1, "allowlist": 2}
@@ -355,10 +367,17 @@ def widenings(old: Policy | None, new: Policy) -> list[str]:
                 out.append(f"{label}in {aname} agents may now also {', '.join(c for c in CAPABILITIES if c in added)}")
             if _mailboxes_wider(prev.mailboxes, grant.mailboxes):
                 out.append(f"{label}in {aname} more mailboxes become visible")
-            for path, caps in grant.overrides.items():
-                old_caps = prev.overrides.get(path, prev.capabilities)
-                if caps - old_caps:
-                    out.append(f"{label}in {aname}/{path} agents may now also {', '.join(sorted(caps - old_caps))}")
+            for path in sorted(set(grant.overrides) | set(prev.overrides)):
+                # The effective rights on the override's mailbox, before and after (a removed override counts too).
+                gained = grant.capabilities_in(path) - prev.capabilities_in(path)
+                if gained:
+                    out.append(f"{label}in {aname}/{path} agents may now also {', '.join(sorted(gained))}")
+        if old is not None:
+            for aname in profile.accounts:
+                was_pin = old.accounts.get(aname)
+                now_pin = new.accounts.get(aname)
+                if was_pin is not None and now_pin is not None and was_pin.uuid != now_pin.uuid:
+                    out.append(f"{label}{aname} now means a different account in Mail than before")
         prev_send = before.send if before is not None else SendRules()
         if SEND_ORDER[profile.send.mode] > SEND_ORDER[prev_send.mode]:
             was, now = prev_send.mode.replace("_", " "), profile.send.mode.replace("_", " ")
@@ -377,4 +396,7 @@ def _mailboxes_wider(old: MailboxRule, new: MailboxRule) -> bool:
         return not set(new.names) >= set(old.names)  # a name removed from the hidden list
     if old.mode == "only" and new.mode == "only":
         return not set(new.names) <= set(old.names)  # a name added to the visible list
-    return new.mode == "all_except"  # only -> all_except opens unlisted mailboxes; the reverse narrows
+    if new.mode == "all_except":
+        return True  # only -> all_except opens every unlisted mailbox
+    # all_except -> only: wider when a listed mailbox was hidden before, or contains one that was
+    return any(_covers(h, n) or _covers(n, h) for h in old.names for n in new.names)

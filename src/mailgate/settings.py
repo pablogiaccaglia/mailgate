@@ -217,15 +217,16 @@ def make_handler(app: SettingsApp, token: str, port_box: list[int]):
             return self._json(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > MAX_BODY:
+                return self._json(400, {"error": "bad request size"})
+            body = self.rfile.read(length)  # read before any answer, so a refusal does not reset the connection
             if self.path != "/api/save":
                 return self._json(404, {"error": "not found"})
             if not self._authorised():
                 return self._json(403, {"error": "missing or wrong key"})
-            length = int(self.headers.get("Content-Length") or 0)
-            if length <= 0 or length > MAX_BODY:
-                return self._json(400, {"error": "bad request size"})
             try:
-                form = json.loads(self.rfile.read(length))
+                form = json.loads(body)
             except json.JSONDecodeError:
                 return self._json(400, {"error": "not JSON"})
             return self._json(200, app.save(form))

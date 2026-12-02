@@ -1,10 +1,10 @@
 # mailgate program status
 
-mailgate is an MCP server (the protocol that agent clients such as Claude Code, Codex and the Claude desktop
-app use to call tools) that gives AI agents access to Apple Mail on macOS within limits the mailbox owner sets:
-which actions are allowed (read, draft, send, organise, trash) and which accounts and mailboxes are visible.
-This file is the single place where the plan, its progress, the decisions and the open questions live. Resume
-any session from here, and from `program/LOCAL.md` for the private facts it leaves out.
+mailgate is an MCP server that gives AI agents access to Apple Mail on macOS, within limits set by the owner of the
+mailbox. MCP is the protocol that agent clients such as Claude Code, Codex and the Claude desktop app use to call
+tools. The owner decides which actions are allowed (read, draft, send, organise, trash) and which accounts and
+mailboxes the agent can see. The plan, its progress, the decisions and the open questions are all kept in this file,
+so any session resumes from here; the private facts this file leaves out are in `program/LOCAL.md`.
 
 ## Where things stand (2 Dec 2026)
 
@@ -148,27 +148,33 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 ## Design
 
-The full design is in the approved plan and moves to `docs/design.md` at step 0.5. Its main points:
+The full design is in the approved plan, and step 0.5 moved it into `docs/design.md`. Its main points are these:
 
-- **Parts.** `policy` (validated file, pure decisions), `gate` (the single point every call passes: authorise,
-  resolve handles, filter results, audit), `backend` (Mail operations behind an interface: scripts, an
-  in-memory fake for tests, later a helper or index reader), `tools`, `sanitize` (plain text, remote images
-  and hidden text removed, length capped), `confirm` (native macOS dialog, timeout counts as no), `audit` and
-  `journal` (log of every call; record before each change so moves and flags can be undone), `cli`,
-  `settings`.
-- **Capabilities.** `read`, `save` (attachments into one named folder), `flag`, `organize` (move, create
-  mailbox), `draft`, `send`, `trash`. `mail_policy` is always present and reports what is allowed. No tool for
-  permanent delete, emptying the Trash, Mail rules or whole-mailbox export in the first version.
-- **Presets.** Read only; Read and draft; Assistant (read, flag, organise, draft, save); Full (everything, with
-  confirmed send).
-- **Send modes.** `draft_only` (default, no send tool), `confirm` (native dialog for every send), `allowlist`
-  (recipients matching the policy's patterns go through, any other send asks). An hourly cap applies in every
-  mode; in Claude Code send and trash tools also force a prompt.
-- **Scope.** Unlisted accounts are invisible; mailboxes inside a listed account are visible as "all except" or
-  "only"; handles are re-checked on every use; a search without an account covers the visible scope only.
-- **Profiles.** Named profiles selected with `--profile`; a file-level ceiling applies to all of them.
-  Separation between profiles is a convenience, since a client with a shell can pick another profile.
-- **Scripts.** Fixed files; values as arguments only.
+- **Parts.** The policy module (`policy`) loads a validated file and makes decisions as pure functions. Every call
+  passes through one gate (`gate`), which authorises it, resolves its handles, filters its results and writes it to
+  the audit log. Mail operations sit behind an interface (`backend`), implemented by scripts, by an in-memory fake
+  for tests and later by a helper or an index reader. The sanitiser (`sanitize`) returns plain text, with remote
+  images and hidden text removed and the length capped. Confirmation (`confirm`) uses a native macOS dialog, and a
+  timeout counts as no. The audit log (`audit`) records every call, and the journal (`journal`) records the state
+  before each change so that moves and flags can be undone. The tools, the command line and the settings page are
+  `tools`, `cli` and `settings`.
+- **Capabilities.** A policy grants capabilities by name: `read`; `save`, which writes attachments into one named
+  folder; `flag`; `organize`, which moves messages and creates mailboxes; `draft`; `send`; and `trash`. The
+  `mail_policy` tool is always present and reports what is allowed. The first version has no tool for permanent
+  deletion, emptying the Trash, Mail rules or exporting a whole mailbox.
+- **Presets.** The ready-made presets are Read only; Read and draft; Assistant, which grants read, flag, organise,
+  draft and save; and Full, which grants everything and confirms each send.
+- **Send modes.** In `draft_only` mode, the default, there is no send tool. In `confirm` mode a native dialog asks
+  about every send. In `allowlist` mode a send whose recipients match the policy's patterns goes through, and any
+  other send asks. An hourly cap applies in every mode, and in Claude Code the send and trash tools also force a
+  prompt.
+- **Scope.** Accounts the policy does not list are invisible. Inside a listed account, mailboxes are made visible
+  either as "all except" a list or as "only" a list. Handles are checked again on every use, and a search that names
+  no account covers only the visible scope.
+- **Profiles.** A policy can hold named profiles, selected with `--profile`, and a ceiling set at file level applies
+  to all of them. The separation between profiles is only a convenience, because a client with a shell can pick
+  another profile.
+- **Scripts.** The scripts are fixed files, and values reach them only as arguments.
 
 What each level enforces:
 
@@ -182,44 +188,46 @@ What each level enforces:
 
 ### The Apple Mail plugin in common use
 
-`apple-mail-mcp` 3.1.2 by Patrick Freyer (MIT, github.com/patrickfreyer/apple-mail-mcp; upstream at 3.4.0 on
-2 Dec 2026) is a Python server of about 5,900 lines that builds AppleScript text and pipes it to
-`osascript -`. It exposes 26 tools; every tool takes the account and mailbox as free text. Its `--read-only`
-flag removes three send tools only; drafts, moves, deletes, exports and attachment saves stay, and in 3.1.2
-the guard on sending a draft reads a value copied at import time, so by reading the code it never fires
-(fixed upstream in 3.4.0). Behaviour mailgate must not copy:
+The plugin in common use is `apple-mail-mcp` 3.1.2 by Patrick Freyer (MIT licence,
+github.com/patrickfreyer/apple-mail-mcp; the upstream repository was at 3.4.0 on 2 Dec 2026). It is a Python
+server of about 5,900 lines that builds AppleScript as text and pipes it to `osascript -`. It exposes 26 tools, and
+every tool takes the account and mailbox as free text. Its `--read-only` flag removes only three send tools, so
+drafts, moves, deletes, exports and attachment saves remain available. In 3.1.2 the guard on sending a draft reads a
+value copied at import time, and from reading the code it never fires; upstream fixed this in 3.4.0. mailgate must
+not copy the following behaviour of the plugin:
 
-- compose and reply send by default and forward always sends; caps and `dry_run` are arguments the agent sets;
-- reply, forward, draft send, delete and attachment save act on the first message whose subject contains a
-  keyword, so a loose keyword hits the wrong message;
-- HTML send, reply and forward paste through the clipboard and send keystrokes to whichever app is frontmost;
-- one draft tool writes a file to any path the user can write;
-- one listing tool ignores its account argument in text mode and walks every account.
+- Compose and reply send by default and forward always sends, while the caps and `dry_run` are arguments the agent
+  sets itself.
+- Reply, forward, draft send, delete and attachment save act on the first message whose subject contains a keyword,
+  so a loose keyword picks the wrong message.
+- Sending, replying and forwarding in HTML go through the clipboard and send keystrokes to whichever app is in front.
+- One draft tool writes a file to any path the user can write.
+- One listing tool ignores its account argument in text mode and walks every account.
 
 ### macOS consent
 
-macOS records Automation consent (permission for one app to control another) per controlling app and target
-app. A process started from a terminal acts under the terminal's consent, so a client-started server and any
-`osascript` the agent runs from its shell are the same caller to macOS. Mail's scripting dictionary has no
-access group that allows reading without sending, so macOS cannot express read-only by itself. Reading
-`~/Library/Mail` needs Full Disk Access, which terminals used by developers often hold. A helper started by
-launchd with its own bundle identifier is reported to receive its own consent (forum and blog evidence, and
-`dastrobu/mail-mcp` in practice); Apple does not document it. Inside such a helper scripts must run through
-NSAppleScript, because a spawned `osascript` may be attributed elsewhere, and the helper must be a compiled
-binary, because consent given to a general interpreter would serve any script handed to it.
+macOS records Automation consent, the permission for one app to control another, for each pair of controlling app
+and target app. A process started from a terminal acts under the terminal's consent, so to macOS a server started by
+the client and any `osascript` the agent runs from its shell are the same caller. Mail's scripting dictionary has no
+access group that allows reading without sending, which means macOS alone cannot express a read-only grant. Reading
+`~/Library/Mail` needs Full Disk Access, which terminals used by developers often hold. A helper started by launchd
+with its own bundle identifier is reported to receive its own consent. The evidence is forum and blog posts and the
+project `dastrobu/mail-mcp`, which relies on it in practice; Apple does not document it. Inside such a helper,
+scripts must run through NSAppleScript, because macOS may attribute a spawned `osascript` to another app. The helper
+must also be a compiled binary, because consent given to a general interpreter would serve any script handed to it.
 
 ### Existing tools and official connectors
 
-No existing Apple Mail MCP server combines action tiers with an account and mailbox scope, none has a
-recipient allow-list, and all keep their policy where the agent's shell can edit it. The closest are
-`sweetrb/apple-mail-mcp` (modes `full`, `no_send`, `read_only`), `s-morgan-jeffries/apple-mail-fast-mcp`
-(read-only flag, confirmation forms for send and delete) and `0xalexb/apple-mail-mcp` (every mailbox denied
-until listed; no draft or send). `imdinu/apple-mail-mcp` reads Mail's index database directly and reports
-about 5 ms to list 50 messages on a 73,000-message store.
+No Apple Mail MCP server found in the research combines action tiers with an account and mailbox scope, none has a
+recipient allow-list, and all of them keep their policy where the agent's shell can edit it. The closest are
+`sweetrb/apple-mail-mcp`, with the modes `full`, `no_send` and `read_only`; `s-morgan-jeffries/apple-mail-fast-mcp`,
+with a read-only flag and confirmation forms for send and delete; and `0xalexb/apple-mail-mcp`, which denies every
+mailbox until it is listed and has no draft or send. Another server, `imdinu/apple-mail-mcp`, reads Mail's index
+database directly and reports about 5 ms to list 50 messages on a 73,000-message store.
 
-Users know permission tiers from Gmail (`readonly`, `metadata`, `compose`, `send`, `modify`, full access) and
-Microsoft Graph (Mail.Read, Mail.ReadWrite for drafts and organising, Mail.Send). Graph keeps drafting separate
-from sending; Gmail does not. Neither offers a per-folder scope.
+Users already know permission tiers from Gmail (`readonly`, `metadata`, `compose`, `send`, `modify`, full access)
+and from Microsoft Graph (Mail.Read, Mail.ReadWrite for drafts and organising, Mail.Send). Graph keeps drafting
+separate from sending, while Gmail does not, and neither offers a scope limited to particular folders.
 
 ### Clients
 
@@ -233,17 +241,19 @@ from sending; Gmail does not. Neither offers a per-folder scope.
 
 ### Threats
 
-An agent that holds private data, reads untrusted content and has an outbound channel can be steered by an
-email into leaking the data (the "lethal trifecta"; EchoLeak, CVE-2025-32711, and ShadowLeak are real cases
-against mail assistants). Removing send does not remove the outbound path: forwarding rules, attachment
-export, other messaging tools and web fetches also carry data out. The controls adopted: tools removed rather
-than prompts relied on, draft instead of send by default, a recipient allow-list enforced in the server,
-approval outside the model for irreversible actions, out-of-scope accounts and mailboxes hidden, plain text
-returned with remote images stripped, an audit log.
+An agent that holds private data, reads untrusted content and has a way to send data out can be steered by an email
+into leaking that data. This combination is known as the lethal trifecta, and EchoLeak (CVE-2025-32711) and
+ShadowLeak are real attacks of this kind against mail assistants. Taking away the send tool leaves other outbound
+paths open, because forwarding rules, attachment export, other messaging tools and web fetches can also carry data
+out. The controls mailgate adopts are these: tools are removed instead of relying on prompts, drafting replaces
+sending by default, the server enforces a recipient allow-list, irreversible actions need approval outside the
+model, accounts and mailboxes outside the scope are hidden, mail is returned as plain text with remote images
+stripped, and calls go to an audit log.
 
 ### Read speed through AppleScript
 
-Measured on the development Mac (macOS 15.6, six accounts) on 2 Dec 2026, through `osascript`:
+The table gives the time Mail's scripting took to answer each query, measured through `osascript` on the development
+Mac (macOS 15.6, six accounts) on 2 Dec 2026:
 
 | Query | 4,183-message IMAP inbox | 86,525-message Gmail inbox |
 |---|---|---|
@@ -253,9 +263,9 @@ Measured on the development Mac (macOS 15.6, six accounts) on 2 Dec 2026, throug
 | Count by subject (`whose subject contains`) | 0.96 s | no answer in 100 s |
 | Count received in the last 7 days | 1.35 s | 97 s, returned 0 |
 
-Those large-inbox failures ran right after a walk of every mailbox that was stopped at 90 s on the caller's side
-but kept running inside Mail, which answers script requests one at a time. Repeated one at a time on an idle
-Mail (step 0.2, same day):
+The failures on the large inbox in that table ran right after a walk of every mailbox. The walk was stopped at 90 s
+on the caller's side but kept running inside Mail, which answers script requests one at a time. The next table
+repeats the queries one at a time on an idle Mail (step 0.2, same day):
 
 | Query, through scripts | 4,183-message IMAP inbox | 86,525-message Gmail inbox |
 |---|---|---|
@@ -264,8 +274,8 @@ Mail (step 0.2, same day):
 | One message by id (`whose id is`) | 0.27 s | not repeated |
 | Body of one message by direct reference (`«class mssg» id N of mailbox`) | 0.27 s | 1.1-1.2 s |
 
-The same questions asked of Mail's index database (`~/Library/Mail/V10/MailData/Envelope Index`, SQLite, opened
-read-only), measured from the shell with `sqlite3`:
+The next table gives the same questions asked of Mail's index database (`~/Library/Mail/V10/MailData/Envelope Index`,
+a SQLite file opened read-only), timed from the shell with `sqlite3`:
 
 | Query, through the index | Time | Rows |
 |---|---|---|
@@ -278,57 +288,62 @@ read-only), measured from the shell with `sqlite3`:
 
 ### Read path
 
-- The id a script sees for a message (`id of message`) equals the row id of that message in the index's
-  `messages` table (checked on four messages in two accounts), so a handle found through the index addresses
+- The id a script sees for a message (`id of message`) is the same as that message's row id in the index's
+  `messages` table, checked on four messages in two accounts. A handle found through the index therefore addresses
   the same message in a script.
-- Mailboxes are rows of `mailboxes` with a URL `imap://<account UUID>/<mailbox path>`, the path URL-encoded.
-- Gmail is special: a Gmail message lives in the All Mail mailbox (`[Gmail]/Tutti i messaggi` in an Italian
-  setup), and its membership of INBOX or any other label is a row in `labels` (message, mailbox). Gmail label
-  mailboxes have `source` set to the All Mail mailbox. Other IMAP accounts store the mailbox directly in
-  `messages.mailbox`. Listing a mailbox therefore means "messages whose mailbox is M, or that carry label M".
-- A script that reads one Gmail message must address it in All Mail; addressing it through INBOX makes Mail
-  resolve the whole inbox first, which is what made the large-inbox script reads slow.
-- The message file is `<account UUID>/<mailbox path>.mbox/<store UUID>/Data/<digits of id div 1000, reversed,
-  one per folder>/Messages/<id>.emlx`, or `<id>.partial.emlx` when attachments were not downloaded.
+- Each mailbox is a row of `mailboxes` with a URL of the form `imap://<account UUID>/<mailbox path>`, where the path
+  is URL-encoded.
+- Gmail stores mail differently. A Gmail message lives in the All Mail mailbox (`[Gmail]/Tutti i messaggi` in an
+  Italian setup), and its membership of INBOX or of any other label is a row (message, mailbox) in `labels`. Gmail
+  label mailboxes have `source` set to the All Mail mailbox. Other IMAP accounts store the mailbox directly in
+  `messages.mailbox`. Listing a mailbox M therefore means listing the messages whose mailbox is M or that carry the
+  label M.
+- A script that reads one Gmail message must address it in All Mail. Addressing it through INBOX makes Mail resolve
+  the whole inbox first, which is what made script reads on the large inbox slow.
+- The message file is at `<account UUID>/<mailbox path>.mbox/<store UUID>/Data/<digits of id div 1000, reversed,
+  one per folder>/Messages/<id>.emlx`, or at `<id>.partial.emlx` when the attachments were not downloaded.
 - Reading the index and the message files needs Full Disk Access for the process that reads them. Pablo chose
   (2 Dec) to require it rather than build a slow script path for listing; see Decisions.
 - Dates in `messages.date_received` are Unix seconds.
 
-Decision (default, recorded in Decisions): listing, search and threads come from the index; message bodies come
-from the message files where Full Disk Access is held and from scripts otherwise; every change goes through
-scripts. Phase 6 therefore moves into phase 1.
+The read path chosen as a default, and recorded in the Decisions table, works as follows. Listing, search and
+threads come from the index, message bodies come from the message files where Full Disk Access is held and from
+scripts otherwise, and every change goes through scripts. Phase 6, fast reads from the index, therefore moves into
+phase 1.
 
 ### Scripts
 
-JavaScript for Automation (JXA) and AppleScript read one message equally fast (0.17 s against 0.27 s on the
-small inbox, 1.0-1.4 s against 1.1-1.2 s on the large one). JXA returns JSON with `JSON.stringify`, takes values
-through `function run(argv)`, and treated a hostile argument (`x" & do shell script "…`) as a plain account name
-that did not exist. AppleScript pitfalls met on the way: Mail's dictionary has a property named `message id`, so
-the reference form `message id N` does not compile inside a Mail `tell` block (the raw class `«class mssg» id N`
-works); list items returned by Mail are references that must be read by index before conversion to text.
+JavaScript for Automation (JXA) and AppleScript read one message equally fast: 0.17 s against 0.27 s on the small
+inbox, and 1.0-1.4 s against 1.1-1.2 s on the large one. JXA returns JSON through `JSON.stringify` and takes values
+through `function run(argv)`. Given a hostile argument (`x" & do shell script "…`), JXA treated it as a plain account
+name that did not exist. AppleScript has pitfalls with Mail. Mail's dictionary has a property named `message id`, so
+the reference form `message id N` does not compile inside a Mail `tell` block, while the raw class `«class mssg» id N`
+works. List items returned by Mail are references, which must be read by index before they are converted to text.
 
-Decision (default): scripts are JXA; a script may be AppleScript where JXA has a known defect for that Mail
-operation (composing with recipients is the likely case), always with values through `argv` only.
+The default decision is to write scripts in JXA. A script may be AppleScript where JXA has a known defect for that
+Mail operation, with composing to recipients the likely case, and in either language values reach the script only
+through `argv`.
 
 ### Sending from the test account
 
-The first two self-addressed test messages stayed in the Outbox and Mail moved them to Drafts; Pablo then fixed
-the account. A third send left the Outbox within 10 s and arrived after about 30 s. The account's outgoing server
-still reports `authentication: none` to scripts after the fix, so that value does not show whether the account
-can send; `mailgate doctor` must not rely on it. Four copies of the failed attempts remain in the test account's
+The first two self-addressed test messages stayed in the Outbox, and Mail moved them to Drafts; Pablo then fixed the
+account. After the fix, a third send left the Outbox within 10 s and arrived after about 30 s. The account's
+outgoing server still reports `authentication: none` to scripts, so that value does not show whether an account can
+send, and `mailgate doctor` must not rely on it. Four copies of the failed attempts remain in the test account's
 Drafts.
 
 ### Moves on Gmail
 
-The test message (row 153852, in All Mail with the labels INBOX and Important) was moved by script from INBOX to
-a new mailbox `mailgate-test`. Its row id stayed the same, and it gained the label `mailgate-test`, but it kept
-the INBOX label: after more than two minutes the index and the script view of the inbox both still showed it
-there. A scripted move on Gmail therefore behaved like "add label". Whether Mail removes the INBOX label later,
-or whether a move addressed through All Mail behaves differently, is not known yet; the move tool must check
-the index after a move and report what actually happened rather than assume.
+A script moved the test message (row 153852, in All Mail with the labels INBOX and Important) from INBOX to a new
+mailbox, `mailgate-test`. The message kept its row id and gained the label `mailgate-test`, but it also kept the
+INBOX label: more than two minutes later, both the index and the script's view of the inbox still showed it there.
+On Gmail a scripted move therefore behaved like adding a label. Whether Mail removes the INBOX label later, and
+whether a move addressed through All Mail behaves differently, is still unknown. For that reason the move tool must
+check the index after a move and report what actually happened.
 
-The index's `global_message_id` is shared by every copy of one RFC message (the sent copy and the received copy
-had the same value), so it identifies a message across mailboxes and accounts. Handles carry it with the row id.
+Every copy of one RFC message has the same value in the index's `global_message_id` column, as a sent copy and its
+received copy showed. That value therefore identifies a message across mailboxes and accounts, and handles carry it
+together with the row id.
 
 ### Changing Mail: what the live checks showed (2 Dec 2026)
 
@@ -374,11 +389,12 @@ internal for finding message files.
 
 ### Patterns reused from the author's other tools
 
-- A single gate that every request passes and that fails closed; config that rejects unknown keys; policy
-  re-read when the file changes; a journal written and synced before each write; atomic locked file writes; a
-  `tool()` wrapper that turns expected errors into readable refusals; tests on an in-memory fake.
-- `*_untrusted` field names for text that came from outside, so the agent reads mail content as data.
-- A tree check before every push and an audit file before every release.
+- Every request passes through a single gate that fails closed. The configuration rejects unknown keys, and the
+  policy is read again when its file changes. A journal is written and synced before each write, and files are
+  written atomically under a lock. A `tool()` wrapper turns expected errors into readable refusals, and tests run on
+  an in-memory fake.
+- Text that came from outside goes into fields named `*_untrusted`, so the agent reads mail content as data.
+- A tree check runs before every push, and an audit file is produced before every release.
 
 ## Open items
 
@@ -390,9 +406,15 @@ internal for finding message files.
 - The live send of step 3.4 was seen in the test account's Sent (right From) but not in its inbox within two
   minutes. Gmail may file self-addressed mail under Sent only; not checked further.
 
-- The large-inbox timings (step 0.2).
-- Whether a message id survives a move between mailboxes (step 0.3); handles depend on it.
-- Whether the Claude desktop app shows MCP confirmation forms; the native dialog does not depend on it.
+- How fast are reads on the large inbox (step 0.2)?
+- Does a message id survive a move between mailboxes (step 0.3)? Handles depend on it.
+- Does the Claude desktop app show MCP confirmation forms? The native dialog does not depend on them.
+
+- Gmail drafts have a second row in All Mail with the same `global_message_id`, no labels and no draft bit (checked
+  on four test drafts, 2 Dec). A policy that hides Drafts but shows All Mail would show that copy. Fix planned: an
+  unlabelled All Mail row whose gid also has a row in another mailbox of the account belongs to that mailbox too.
+- Every preset exposes Junk and Spam, the mail most likely to carry injected instructions; setup should hide them
+  by default.
 
 ## Open questions
 
@@ -400,6 +422,6 @@ None at the moment.
 
 ## Log
 
-- 2 Dec 2026: audit of the installed plugin, the macOS consent records and the author's own MCP tools; online
-  research on existing servers, official connectors, client connectivity, gateways and threats; decisions taken
-  with Pablo; plan approved; repository created.
+- 2 Dec 2026: an audit covered the installed plugin, the macOS consent records and the author's own MCP tools, and
+  online research covered existing servers, official connectors, client connectivity, gateways and threats. The
+  decisions were taken with Pablo, the plan was approved and the repository was created.

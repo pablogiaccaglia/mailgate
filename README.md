@@ -1,14 +1,14 @@
 # mailgate
 
-mailgate lets AI agents use Apple Mail on a Mac within limits the mailbox owner sets. The owner chooses, account by
-account, what agents may do (read, mark, organise, write drafts, send, move to Trash) and which mailboxes they can
-see. Everything else does not exist for the agent: a tool the policy does not allow is not offered, and messages
-outside the visible accounts and mailboxes are never returned. Sending and moving to Trash can require the owner to
-click a confirmation dialog that the agent cannot answer.
+mailgate lets AI agents use Apple Mail on a Mac within limits that the mailbox owner sets. For each account, the
+owner chooses what agents may do (read, mark, organise, write drafts, send, move to Trash) and which mailboxes they
+can see. The agent sees nothing beyond those limits: a tool the policy does not allow is not offered, and messages
+outside the visible accounts and mailboxes are never returned. The owner can also require a confirmation dialog
+before an email is sent or moved to Trash, and only the owner can answer it, because the agent cannot click it.
 
-mailgate is an MCP server, the protocol agent apps use to call tools. It works with Claude Code, Codex and the
-Claude desktop app, and with every account Apple Mail holds, including IMAP accounts such as Aruba that have no
-official connector of their own.
+mailgate is an MCP server, which means agent apps call its tools over MCP, the protocol they use for tools. It works
+with Claude Code, Codex and the Claude desktop app. It reaches every account that Apple Mail holds, including IMAP
+accounts such as Aruba that have no official connector of their own.
 
 mailgate is in development: it is tested on one Mac (macOS 15.6) with Gmail and Aruba IMAP accounts.
 
@@ -25,9 +25,9 @@ mailgate is in development: it is tested on one Mac (macOS 15.6) with Gmail and 
 
 ## What mailgate protects against
 
-mailgate is built against two risks: an agent that makes a mistake, and an agent misled by the text of an email
-(prompt injection: a message that contains instructions aimed at the agent). How firmly the limits hold depends on
-whether the agent also has a shell on the same Mac.
+mailgate guards against two risks: an agent that makes a mistake, and an agent misled by the text of an email. The
+second risk is called prompt injection, where a message contains instructions aimed at the agent. How firmly the
+limits hold depends on whether the agent also has a shell on the same Mac.
 
 | Agent app | What the policy guarantees |
 |---|---|
@@ -37,36 +37,38 @@ whether the agent also has a shell on the same Mac.
 
 Three more measures apply to every agent:
 
-- **Mail text is marked as untrusted.** Every field that carries text written by a sender ends in `_untrusted`,
-  and the tool descriptions tell the agent to treat it as data. Bodies are returned as plain text, without
-  scripts, remote images, link targets or text hidden by styling.
+- **Mail text is marked as untrusted.** Every field that carries text written by a sender has a name ending in
+  `_untrusted`, and the tool descriptions tell the agent to treat that text as data. Bodies come back as plain text,
+  with scripts, remote images, link targets and text hidden by styling removed.
 - **Sending and Trash ask the owner.** Depending on the policy, a native dialog shows the sender, every recipient
   and the start of the text before an email goes out, and lists the messages before they go to Trash. Only a click
   counts; Cancel or two minutes without an answer refuse. The two tools also carry the marker with which Claude Code
   asks the person before every call.
-- **Everything is logged.** Every call adds a line to `~/.local/state/mailgate/audit.jsonl` (tool, decision,
-  reason, message handles), never a subject, an address or a body. `mailgate log` shows it.
+- **Everything is logged.** Every call adds a line to `~/.local/state/mailgate/audit.jsonl` with the tool, the
+  decision, the reason and the message handles. The line never holds a subject, an address or a body, and
+  `mailgate log` shows the recent lines.
 
 ## Getting started without a terminal
 
-Someone comfortable with a terminal runs the installer once (the next section); after that, everything happens in
-windows.
+Someone comfortable with a terminal runs the installer once, as described in
+[Getting started from a terminal](#getting-started-from-a-terminal). After that, everything is done in windows.
 
-1. **Choose what agents may do.** The installer asks, for each Mail account, one of five choices: not visible,
-   read only, read and write drafts, assistant (read, mark, organise, draft, save attachments), or full (also send
-   and move to Trash, each after your confirmation).
-2. **Give the agent app Full Disk Access.** In System Settings, Privacy & Security, Full Disk Access, turn on the
-   Claude app (or your terminal). mailgate reads Mail's own index of messages, which macOS protects.
-3. **Allow Mail control once.** The first time an agent uses mailgate, macOS asks whether the app may control Mail:
-   click Allow.
+1. **Choose what agents may do.** For each Mail account, the installer asks you to pick one of five choices: not
+   visible, read only, read and write drafts, assistant (read, mark, organise, draft and save attachments), or full
+   (everything in assistant, plus sending and moving to Trash, each after your confirmation).
+2. **Give the agent app Full Disk Access.** In System Settings, open Privacy & Security, then Full Disk Access, and
+   turn on the Claude app (or your terminal). mailgate needs this because it reads Mail's own index of messages,
+   which macOS protects.
+3. **Allow Mail control once.** The first time an agent uses mailgate, macOS asks whether the app may control Mail.
+   Click Allow.
 4. **Change the choices later** by double-clicking **mailgate Settings** in the Applications folder of your home
-   folder. A page opens in the browser with each account, its mailboxes as checkboxes, the sending rules and recent
-   agent activity. A change that gives agents more access asks you to confirm it before it is saved; restart the
-   agent app afterwards so it sees the new tools.
+   folder. A page opens in the browser showing each account with its mailboxes as checkboxes, the sending rules and
+   the recent agent activity. A change that gives agents more access asks you to confirm it before it is saved.
+   Restart the agent app afterwards so that it sees the new tools.
 
 ## Getting started from a terminal
 
-mailgate needs macOS with Apple Mail set up, and installs with [uv](https://docs.astral.sh/uv/).
+mailgate runs on macOS with Apple Mail already set up, and it installs with [uv](https://docs.astral.sh/uv/).
 
 ```bash
 # install, choose the policy, register in the agent apps found, and check
@@ -91,8 +93,9 @@ Everyday commands:
 
 ## The policy
 
-The policy is a JSON file at `~/.config/mailgate/policy.json`, readable only by its owner. mailgate refuses a file
-with any unknown key or value: the server then offers only `mail_policy`, which explains what is wrong.
+The policy is a JSON file at `~/.config/mailgate/policy.json` that only its owner can read. If the file contains a
+key or a value that mailgate does not know, mailgate refuses the whole file. The server then offers only
+`mail_policy`, which explains what is wrong.
 
 ```json
 {
@@ -118,12 +121,15 @@ with any unknown key or value: the server then offers only `mail_policy`, which 
 }
 ```
 
-The top-level `accounts` block is the ceiling: the accounts agents may ever see, each pinned to Mail's identifier
-for it, with the most any profile may do there. A profile narrows the ceiling and never exceeds it. Agent apps pick a
-profile with `--profile` when they start the server (Claude desktop app with drafts, Codex read only, and so on);
-because an agent with a shell can start the server with another profile, profiles separate uses, not trust levels.
+The top-level `accounts` block sets the upper limit for every profile. It lists the accounts agents may ever see,
+pins each one to the identifier Mail uses for it, and gives the most any profile may do there. A profile can narrow
+that limit and can never go beyond it. Each agent app picks a profile with `--profile` when it starts the server, so
+the Claude desktop app might use one that writes drafts and Codex one that only reads. An agent with a shell can
+start the server with a different profile, which means profiles keep one use apart from another and do not give
+agents different levels of trust.
 
-**Capabilities.** Every capability other than `read` needs `read` on the same message.
+**Capabilities.** Each capability in the table allows one kind of action, and every capability other than `read`
+needs `read` on the same message.
 
 | Capability | Allows | Comparable to |
 |---|---|---|
@@ -135,17 +141,19 @@ because an agent with a shell can start the server with another profile, profile
 | `send` | Sending a draft, under the send rules | Gmail `send`, Microsoft `Mail.Send` |
 | `trash` | Moving messages to Trash, after confirmation | |
 
-**Mailboxes.** `mailboxes` makes either `only` the listed mailboxes visible or `all_except` them; a name covers the
-mailboxes below it, except `INBOX`, which covers only the inbox. Names are the ones Mail shows. `overrides` gives one
-mailbox, and those below it, its own capabilities. A message is visible only when every mailbox it belongs to is
-visible, and the profile may do on it only what every one of those mailboxes allows.
+**Mailboxes.** The `mailboxes` setting either makes visible `only` the listed mailboxes, or makes visible
+`all_except` them. A name also covers the mailboxes below it, except `INBOX`, which covers only the inbox. Names are
+written as Mail shows them. The `overrides` setting gives one mailbox, together with the mailboxes below it,
+capabilities of its own. A message is visible only when every mailbox it belongs to is visible, and the profile may
+do on it only what all of those mailboxes allow.
 
-Gmail stores each message once and expresses folders as labels. A Gmail message belongs to its INBOX and user
-labels; only when it has none, to Gmail's own labels (Important, Starred, Sent, Spam, Trash, Drafts); only when it
-has no label at all, to All Mail. So Gmail's Important label does not hide inbox mail, and hiding a user label hides
-every message that carries it.
+Gmail stores each message once and shows folders as labels, so mailgate works out which mailboxes a Gmail message
+belongs to in a fixed order. A message belongs to its INBOX and user labels. If it has neither, it belongs to
+Gmail's own labels (Important, Starred, Sent, Spam, Trash, Drafts). If it has no label at all, it belongs to All
+Mail. As a result, Gmail's Important label does not hide inbox mail, and hiding a user label hides every message that
+carries it.
 
-**Sending.** The `send` mode applies to accounts whose capabilities include `send`:
+**Sending.** The `send` mode sets how agents send mail on accounts whose capabilities include `send`:
 
 | Mode | Behaviour |
 |---|---|
@@ -157,8 +165,9 @@ every message that carries it.
 
 ## Tools
 
-`mail_policy` is always offered; the others only when the active profile grants their capability somewhere.
-Messages are named by handles that search and thread tools return; no tool picks a message by its subject.
+The server always offers `mail_policy`, and offers each of the other tools only when the active profile grants that
+tool's capability somewhere. Tools refer to messages by handles, which the search and thread tools return, and no
+tool selects a message by its subject.
 
 | Tool | Capability | Does |
 |---|---|---|
@@ -175,27 +184,29 @@ Messages are named by handles that search and thread tools return; no tool picks
 
 ## How it works
 
-mailgate reads Mail's own index of messages (`~/Library/Mail/V10/MailData/Envelope Index`, opened read-only) for
-lists and searches, and Mail's message files for bodies. On the development Mac, listing the newest 50 messages of
-an 86,525-message inbox took 0.05 s this way and 42 s through Mail's scripting. Every change goes through a fixed
-script that ships with mailgate, with values passed as arguments, so no text from an agent or an email can become
-code. After each change mailgate reads the index again and reports what actually happened, and a journal records
-the state before the change so marks and moves can be put back.
+mailgate reads Mail's own index of messages for lists and searches, opening
+`~/Library/Mail/V10/MailData/Envelope Index` read-only, and it reads Mail's message files for bodies. On the
+development Mac, listing the newest 50 messages of an 86,525-message inbox took 0.05 s through the index and 42 s
+through Mail's scripting. Every change goes through a fixed script that ships with mailgate and receives its values
+as arguments, so no text from an agent or an email can become code. After each change, mailgate reads the index
+again and reports what actually happened. A journal records the state before each change, so marks and moves can be
+put back.
 
-The server checks the policy on every call. Narrowing the policy takes effect at the next call; widening it needs the
-agent app to restart, because the app keeps the tool list it received at start.
+The server checks the policy on every call. A narrower policy takes effect at the next call. A wider one needs the
+agent app to restart, because the app keeps the tool list it received when it started.
 
 ## Known limits
 
-- **Moves on Gmail add a label.** Mail's scripting cannot take a label off a Gmail message without moving it to
-  Trash, so `mail_move` on Gmail adds the target label, keeps the old one, and says so.
-- **Drafts and sends open a compose window for about a second.** A hidden compose window did not save drafts on an
-  IMAP account, and Mail cannot close hidden ones.
-- **Reply and forward drafts are written by mailgate.** They quote the original as text; a forward does not carry
-  the original's attachments, and says so. `mail_send` refuses a draft that has attachments: send it from Mail.
+- **Moves on Gmail add a label.** Mail's scripting cannot take a label off a Gmail message without moving the
+  message to Trash. On Gmail, `mail_move` therefore adds the target label, keeps the old one, and tells the agent so.
+- **Drafts and sends open a compose window for about a second.** mailgate cannot keep the window hidden, because a
+  hidden compose window did not save drafts on an IMAP account and Mail cannot close hidden windows.
+- **Reply and forward drafts are written by mailgate.** They quote the original message as text. A forward does not
+  carry the original's attachments, and mailgate says so. `mail_send` refuses a draft that has attachments, so a
+  draft like that has to be sent from Mail.
 - **Full Disk Access is required** for the app that runs mailgate, and it is a broad permission.
-- **Mail's index is undocumented.** mailgate checks at start that every column it uses exists and stops with a clear
-  message if a macOS update changes it.
+- **Mail's index is undocumented.** At start, mailgate checks that every column it uses exists, and it stops with a
+  clear message if a macOS update has changed them.
 
 ## Development
 
@@ -206,7 +217,8 @@ uv run ruff check src tests tools
 uv run python tools/check_tree.py      # before every push: no real addresses, account names, tokens or mail files
 ```
 
-Tests against the real Mail are opt-in and act only where told:
+Tests against the real Mail run only when you switch them on with their pytest marker, and each one acts only in
+the account and mailbox its environment variables name:
 
 | Marker | Needs | Does |
 |---|---|---|
@@ -214,5 +226,5 @@ Tests against the real Mail are opt-in and act only where told:
 | `live_write` | `MAILGATE_TEST_ACCOUNT`, and `MAILGATE_TEST_DRAFTS=Drafts` for an account with real mail | Creates mailboxes, marks, moves and drafts only inside that account's `mailgate-test` mailbox |
 | `live_send` | `MAILGATE_TEST_ACCOUNT`, a person at the Mac | Sends one email to the account's own address and moves one draft to Trash, through the dialogs |
 
-The design is in [docs/design.md](docs/design.md) and the plan and progress in
-[program/STATUS.md](program/STATUS.md). mailgate is released under the MIT licence; it is not affiliated with Apple.
+The design is described in [docs/design.md](docs/design.md), and the plan and progress are tracked in
+[program/STATUS.md](program/STATUS.md). mailgate is released under the MIT licence and is not affiliated with Apple.

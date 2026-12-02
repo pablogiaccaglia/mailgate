@@ -3,6 +3,7 @@
     mailgate setup                 ask, account by account, what agents may do, and write the policy
     mailgate policy show           print the policy as a table
     mailgate policy check          validate the policy file
+    mailgate policy pin            fill in Mail's identifier for accounts the policy names without one
     mailgate doctor                check Mail, permissions, the policy and the clients, and say what is protected
     mailgate settings              open the settings page (the same choices as setup, in a browser)
     mailgate install CLIENT        register the server in claude-code, codex or claude-desktop
@@ -69,7 +70,9 @@ def build_policy(choices: dict[str, str], uuids: dict[str, str], send_mode: str,
         if preset == "none":
             continue
         caps = list(PRESETS[preset])
-        accounts[name] = {"uuid": uuids[name], "max": caps} if uuids.get(name) else {"max": caps}
+        if not uuids.get(name):
+            raise PolicyError(f"Mail gave no identifier for {name!r}")
+        accounts[name] = {"uuid": uuids[name], "max": caps}
         grants[name] = {"capabilities": caps}
     if not accounts:
         raise PolicyError("no account was given to agents; the policy would be empty")
@@ -146,7 +149,33 @@ def print_policy(policy) -> None:
         print(f"\nAttachments are saved into {policy.save_folder}")
 
 
+def cmd_pin(path: Path) -> int:
+    """Fill a missing 'uuid' for each account of the policy from Mail's account with that name."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"The policy file cannot be read: {exc}")
+        return 1
+    mail = {a["name"]: str(a["id"]).upper() for a in run_script("accounts.js")}
+    changed = []
+    for name, body in (data.get("accounts") or {}).items():
+        if isinstance(body, dict) and "uuid" not in body:
+            if name not in mail:
+                print(f"Mail has no account named {name!r}; pin it by hand or remove it from the policy.")
+                return 1
+            body["uuid"] = mail[name]
+            changed.append(name)
+    if not changed:
+        print("Every account in the policy is already pinned.")
+        return 0
+    write_policy(data, path)
+    print(f"Pinned {', '.join(changed)} to the accounts Mail has under those names now.")
+    return 0
+
+
 def cmd_policy(args) -> int:
+    if args.action == "pin":
+        return cmd_pin(Path(args.policy))
     try:
         policy = load_policy(Path(args.policy))
     except PolicyError as exc:
@@ -394,7 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_setup)
 
     p = sub.add_parser("policy", help="show or check the policy")
-    p.add_argument("action", choices=["show", "check"])
+    p.add_argument("action", choices=["show", "check", "pin"])
     p.set_defaults(fn=cmd_policy)
 
     p = sub.add_parser("doctor", help="check Mail, permissions, the policy and the clients")

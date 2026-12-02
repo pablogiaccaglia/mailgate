@@ -18,6 +18,7 @@ from .backend import Account, Backend, Mailbox, Message, Query, Summary
 from .policy import Policy, Profile
 
 UNKNOWN_MAILBOX = "<unknown mailbox"
+MAX_PAGE = 1000
 HANDLE = re.compile(r"^m1-(\d{1,12})-(\d{1,15})$")
 
 
@@ -144,8 +145,8 @@ class Gate:
         size = page_size or self.policy.limits["page_size"]
         if size < 1 or size > self.policy.limits["max_page_size"]:
             raise Refused(f"page_size must be between 1 and {self.policy.limits['max_page_size']}")
-        if page < 1:
-            raise Refused("page starts at 1")
+        if page < 1 or page > MAX_PAGE:
+            raise Refused(f"page must be between 1 and {MAX_PAGE}; narrow the search instead")
         if mailbox is not None and account is None:
             raise Refused("name the account when you name a mailbox")
         scope = self.scope(account)
@@ -170,29 +171,14 @@ class Gate:
         """The message a handle names, if the profile may do ``capability`` on it."""
         row, gid = parse_handle(handle)
         summary = self.backend.summary(row)
-        if summary is not None and summary.gid == gid:
-            seen = self.check(summary)
-        elif summary is None:
-            # The row is gone (a move can give a message a new row): look for the same message by gid. A row that
-            # exists but is hidden, or whose gid does not match, is never followed.
-            seen = self._follow(gid)
-        else:
-            seen = None
+        # A handle names one row. It is not followed to another row with the same gid: whether that follow succeeds
+        # would tell an agent which rows exist in hidden accounts. A move returns the message's new handle instead.
+        seen = self.check(summary) if summary is not None and summary.gid == gid else None
         if seen is None:
             raise Refused(NOT_VISIBLE)
         if capability not in seen.capabilities:
             raise Refused(f"you may not {_verb(capability)} this message under the active policy")
         return seen
-
-    def _follow(self, gid: int) -> Visible | None:
-        """A message whose row changed (for example after a move): the one visible row with the same gid."""
-        found = []
-        for acct in self.accounts():
-            for row in self.backend.rows_for_gid(gid, acct.name):
-                seen = self.check(self.backend.summary(row))
-                if seen is not None:
-                    found.append(seen)
-        return found[0] if len(found) == 1 else None
 
     def message(self, handle: str, max_chars: int | None = None) -> tuple[Visible, Message]:
         seen = self.resolve(handle, "read")

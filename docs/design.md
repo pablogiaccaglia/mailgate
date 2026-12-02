@@ -1,11 +1,10 @@
 # mailgate design
 
 mailgate is an MCP server that sits between an AI agent and Apple Mail on a Mac. The mailbox owner writes a
-policy saying which actions the agent may take and on which accounts and mailboxes, and mailgate offers the
-agent only those actions, on only those messages. This document describes how mailgate does that: the parts
-of the server, the policy file, how messages are found and addressed, the tools, and what each level of
-installation does and does not guarantee. The measurements that shaped the read path are in
-`program/STATUS.md`, section "Findings to carry forward".
+policy that says which actions the agent may take and on which accounts and mailboxes, and mailgate offers the
+agent only those actions, on only those messages. How firmly that holds depends on how mailgate is installed,
+which [What each installation level guarantees](#what-each-installation-level-guarantees) sets out. The
+measurements behind the choice of read path are in `program/STATUS.md`, section "Findings to carry forward".
 
 ## Contents
 
@@ -23,9 +22,10 @@ installation does and does not guarantee. The measurements that shaped the read 
 
 ## Parts
 
-Every request from the agent goes through the same path. The MCP server receives a tool call, the gate checks
-it against the policy, the backend reads or changes Mail, and the gate filters the result before it goes back.
-No tool reaches the backend without passing the gate.
+Every request from the agent follows the same path. The MCP server receives the tool call, the gate checks it
+against the policy, the backend reads or changes Mail, and the gate filters the result before it goes back to
+the agent. No tool can reach the backend without going through the gate. The table lists each part with what it
+takes in, what it produces and what it does.
 
 | Part | Input | Output | Job |
 |---|---|---|---|
@@ -41,9 +41,9 @@ No tool reaches the backend without passing the gate.
 
 ## Policy
 
-The policy lives at `~/.config/mailgate/policy.json` (mode 600). It is JSON because the people who edit it by
-hand are the same people who edit other agent tools' configuration, and because the settings screen and the
-command line write it without extra dependencies. mailgate re-reads the file when it changes.
+The policy is stored at `~/.config/mailgate/policy.json` (mode 600). It is JSON for two reasons: the people who
+edit it by hand also edit the configuration of other agent tools, and the settings screen and the command line
+can write it without extra dependencies. mailgate reads the file again whenever it changes.
 
 ```json
 {
@@ -84,28 +84,30 @@ command line write it without extra dependencies. mailgate re-reads the file whe
 }
 ```
 
-The file has two layers. The top-level `accounts` block is the ceiling: it names every account an agent may
-ever see, pins each one to the identifier Mail gives it (`uuid`), and lists the most any profile may do there
-(`max`). The `profiles` block holds named profiles; a client chooses one with `--profile`, and `default_profile`
-applies otherwise. A profile can only narrow the ceiling, so a profile that names a capability outside `max` is
-an error, not a silent cut.
+The policy has two layers. The top-level `accounts` block sets the ceiling. It names every account an agent may
+ever see, pins each one to the identifier Mail gives it (`uuid`), and lists the most any profile may do on that
+account (`max`). The `profiles` block holds named profiles; a client chooses one with `--profile`, and
+`default_profile` applies when it does not. A profile can only narrow the ceiling, so a profile that names a
+capability outside `max` makes the policy invalid, and mailgate does not quietly drop the extra capability.
 
-Account names are what people see in Mail, so the file uses them. The `uuid` is what Mail uses internally and
-does not change when an account is renamed. When an account named in the policy is missing from Mail, or its
-identifier differs from `uuid`, the account is treated as unknown.
+The policy names accounts the way Mail shows them to people, because those are the names the owner knows. The
+`uuid` is the identifier Mail uses internally, and it stays the same when an account is renamed. If an account
+named in the policy is missing from Mail, or its identifier does not match `uuid`, mailgate treats the account
+as unknown.
 
-Inside a profile, `mailboxes` says which mailboxes of the account are visible: `all_except` a list, or `only` a
-list. Names are mailbox paths as Mail shows them, with `/` between levels (`Clients/ACME`), and a name covers
+Inside a profile, `mailboxes` says which of the account's mailboxes are visible, either as `all_except` a list
+of names or as `only` a list of names. Names are mailbox paths as Mail shows them, with `/` between levels (`Clients/ACME`), and a name covers
 the mailboxes below it. Some IMAP servers (Aruba among them) keep every folder inside the inbox, and Mail's index
 records that prefix (`INBOX/Trash`) while Mail shows `Trash`; mailgate uses Mail's names, so the policy says `Trash`. `INBOX` names the inbox whatever its letter case, and covers only the inbox: some IMAP
 servers keep every folder under it (`INBOX/Sent`, `INBOX/Trash`), so a child of the inbox is listed by its full
-path. `overrides` gives a mailbox its own capability set, which replaces the
-account's set for messages in that mailbox and must stay within `max`.
+path. A profile can also give a single mailbox its own capability set in `overrides`. For messages in that mailbox,
+the set replaces the account's set, and it must stay within `max`.
 
-**Failing closed.** If the file is missing, unreadable, has an unknown key, an unknown capability, a profile
-that exceeds `max`, or an unknown `version`, the server registers only `mail_policy`, which reports the
-problem in plain words. If the policy names an account that Mail does not have, that account is ignored and
-`mail_policy` and `mailgate doctor` report it; the rest of the policy works.
+**Failing closed.** If the policy file is missing or unreadable, or if it contains an unknown key, an unknown
+capability, a profile that exceeds `max`, or an unknown `version`, the server registers only `mail_policy`,
+which explains the problem in plain words. An account that the policy names but Mail does not have is handled
+differently. mailgate ignores that account, reports it through `mail_policy` and `mailgate doctor`, and applies
+the rest of the policy.
 
 **Capabilities.**
 
@@ -119,11 +121,12 @@ problem in plain words. If the policy names an account that Mail does not have, 
 | `send` | Sending, under the rules of [Sending](#sending) |
 | `trash` | Moving a message to the account's Trash |
 
-Every capability other than `read` needs `read` on the same message, because an agent cannot act on what it
-cannot see. Permanent deletion, emptying the Trash, Mail rules and export of whole mailboxes have no capability
-and no tool.
+Every capability other than `read` requires `read` on the same message, because an agent cannot act on a message
+it cannot see. Permanent deletion, emptying the Trash, Mail rules and exporting whole mailboxes have no
+capability and no tool, so no policy can grant them.
 
-**Presets.** The settings screen and `mailgate setup` offer four presets that fill in `capabilities`:
+**Presets.** The settings screen and `mailgate setup` offer four presets that fill in `capabilities`. The table
+sets each one beside the Gmail or Microsoft permission it resembles:
 
 | Preset | Capabilities | Comparable to |
 |---|---|---|
@@ -134,14 +137,14 @@ and no tool.
 
 ## Which messages an agent can see
 
-A message is visible to a profile when its account is listed in the profile and every mailbox the message
-belongs to is visible. The capabilities the profile has on the message are the intersection of the capability
-sets of those mailboxes. Requiring every mailbox, rather than any, means that hiding a mailbox hides its
-messages even when they also sit somewhere visible.
+A profile can see a message when the message's account is listed in the profile and every mailbox the message
+belongs to is visible. The profile's capabilities on that message are the ones common to the capability sets of
+all those mailboxes. The rule requires every mailbox to be visible, and one visible mailbox is not enough, so
+hiding a mailbox hides its messages even when they also sit in a visible one.
 
-What "the mailboxes a message belongs to" means depends on the account:
+Which mailboxes a message belongs to depends on the kind of account:
 
-- **IMAP, iCloud and Exchange accounts.** A message is in exactly one mailbox.
+- **IMAP, iCloud and Exchange accounts.** A message in one of these accounts is in exactly one mailbox.
 - **Gmail.** Gmail stores each message once, in All Mail, and expresses folders as labels. Mail mirrors this:
   the message row sits in All Mail, and each label is a separate link. Gmail's own labels (Important, Starred,
   Sent, Drafts, Spam, Trash) live in the same parent folder as All Mail, `[Gmail]/` or `[Google Mail]/` in
@@ -163,27 +166,30 @@ that have no other label. Worked cases for a profile on a Gmail account:
 | Spam | all except Spam | Spam | no |
 | none (archived) | all except All Mail | All Mail | no |
 
-A search without an account argument covers the visible scope of every listed account, never the whole store.
+A search that names no account covers the visible scope of every account the profile lists, and never the whole
+of Mail's store.
 
 ## Message handles
 
-Tools never take a subject or a sender to pick a message. Search, listing and thread tools return a handle for
-each message, and every other tool takes handles. A handle is a short string, `m1-<row>-<gid>`, where `row` is
-the message's row id in Mail's index (the same number scripts see as the message `id`) and `gid` is the index's
-global message id, which every copy of the same RFC message shares.
+Tools never pick a message by its subject or sender. The search, listing and thread tools return a handle for
+each message, and every other tool takes handles as input. A handle is a short string of the form
+`m1-<row>-<gid>`. In it, `row` is the message's row id in Mail's index, the same number scripts see as the
+message `id`, and `gid` is the index's global message id, which every copy of the same RFC message shares.
 
-The gate re-resolves a handle on every use: it reads the row, checks that its `gid` matches, recomputes the
-message's mailboxes and checks the scope again. A handle the agent made up or edited either does not resolve or
-resolves to a message the scope check judges like any other, so forging gains nothing. When a row no longer
-exists, the gate looks for a row with the same `gid` in the same account and uses it if exactly one is visible;
-this covers a move that gave the message a new row. A row that exists but is hidden is never followed to a
+The gate resolves a handle again every time it is used. It reads the row, checks that the row's `gid` matches,
+recomputes the message's mailboxes and checks the scope again. A handle the agent invented or edited either
+resolves to nothing or resolves to a message that goes through the same scope check as any other, so forging a
+handle gives the agent no extra access. When the row no longer exists, the gate looks for a row with the same
+`gid` in the same account and uses it if exactly one such row is visible, which covers a move that gave the
+message a new row. A row that exists but is hidden is never followed to a
 visible copy, even though the same message can sit in two accounts with the same `gid`.
 
 ## Reading Mail
 
-Listing, search and threads read the index database with SQLite in read-only mode. On the development Mac a
-page of 50 messages of an 86,525-message inbox takes 0.05 s from the index and 42 s through scripts, which is why
-the index is the main read path. The index layout mailgate relies on:
+Listing, search and threads read Mail's index database through SQLite in read-only mode. The index is the main
+read path because it is much faster than scripts: on the development Mac, a page of 50 messages from an
+86,525-message inbox takes 0.05 s from the index and 42 s through scripts. mailgate relies on these parts of
+the index layout:
 
 | Table | Used for |
 |---|---|
@@ -193,7 +199,7 @@ the index is the main read path. The index layout mailgate relies on:
 | `subjects`, `addresses`, `recipients`, `summaries` | Text looked up by id |
 | `attachments` | Attachment names per message |
 
-The schema is undocumented and can change with macOS releases. mailgate checks at start that the columns it
+The schema is undocumented and can change between macOS releases. mailgate checks at start that the columns it
 uses exist and refuses to read otherwise, with a message that names the missing column.
 
 Reading the index needs Full Disk Access for the app that runs mailgate: the terminal for Claude Code and Codex,
@@ -205,16 +211,18 @@ running inside the same app can read any file too, which the README states where
 A message body comes from Mail's message file (`.emlx`), and from a script (`content` of the message, addressed
 directly by id) when the file is not on disk.
 
-Mail answers script requests one at a time, and a request keeps running inside Mail after the caller gives up.
-Every script mailgate runs is therefore bounded by construction (one message, or an index range of at most one
-page), mailgate runs one script at a time, and no script uses an open-ended `whose` filter on a mailbox.
+Mail handles script requests one at a time, and a request keeps running inside Mail after the caller stops
+waiting for it. mailgate therefore keeps every script bounded by construction, so each one touches a single
+message or an index range of at most one page. It runs one script at a time, and no script applies an
+open-ended `whose` filter to a mailbox.
 
 ## Changing Mail
 
-Every change runs a fixed JavaScript for Automation file from `src/mailgate/scripts/`, with values passed as
-arguments (`function run(argv)`) and a JSON record printed back. Values are never spliced into script text, so a
-subject or an address cannot become code. A script addresses one message by account, mailbox and id; for Gmail
-the mailbox is All Mail, because addressing a Gmail message through INBOX makes Mail resolve the whole inbox.
+Every change runs a fixed JavaScript for Automation file from `src/mailgate/scripts/`. Values go in as arguments
+(`function run(argv)`), and the script prints a JSON record back. Because values are never spliced into the
+script text, a subject or an address cannot turn into code. A script addresses one message by account, mailbox
+and id. For Gmail the mailbox is All Mail, because addressing a Gmail message through INBOX makes Mail resolve
+the whole inbox.
 
 After a change the backend reads the index again, for up to 30 seconds, and reports what actually happened. This
 matters on Gmail, where a scripted move adds the target label and keeps the source label (seen three times on 2 Dec
@@ -227,8 +235,8 @@ forward draft therefore leaves the original's attachments out and says so in its
 
 ## Tools
 
-The server registers a tool only when the active profile grants its capability on at least one account.
-`mail_policy` is always registered.
+The server registers a tool only when the active profile grants that tool's capability on at least one account.
+The one exception is `mail_policy`, which is always registered.
 
 | Tool | Capability | Arguments | Returns |
 |---|---|---|---|
@@ -250,15 +258,17 @@ The server registers a tool only when the active profile grants its capability o
 | `mail_send` | `send` | `draft` (a draft handle) | Whether it was sent, and why not |
 | `mail_trash` | `trash` | `handles` | What happened to each message |
 
-`mail_mark`, `mail_move` and `mail_trash` take at most `max_page_size` handles per call. Tools carry accurate
-MCP annotations (`readOnlyHint` on reading tools, `destructiveHint` on `mail_trash` and `mail_send`); clients
-may use them to decide when to ask, but mailgate does not depend on them.
+The tools that act on several messages, `mail_mark`, `mail_move` and `mail_trash`, accept at most
+`max_page_size` handles per call. Every tool carries accurate MCP annotations: `readOnlyHint` on the reading
+tools, and `destructiveHint` on `mail_trash` and `mail_send`. A client may use these hints to decide when to ask
+the person, but mailgate's protection does not depend on them.
 
 ## Sending
 
-Sending is the channel through which a misled agent could carry data out, so it has its own rules on top of the
-`send` capability. `mail_send` sends a draft that already exists, which means the agent first writes the draft
-(visible in Mail) and then asks for it to go out.
+Sending has its own rules on top of the `send` capability, because it is the channel a misled agent could use
+to carry data out. `mail_send` only sends a draft that already exists, so the agent first writes the draft,
+which the person can see in Mail, and then asks for it to be sent. The send mode in the policy decides what
+happens next:
 
 | Mode | Behaviour |
 |---|---|
@@ -266,30 +276,31 @@ Sending is the channel through which a misled agent could carry data out, so it 
 | `confirm` | Every send shows a native macOS dialog with the sender, every recipient, the subject and the start of the body. Only an explicit click on Send sends; Cancel, closing the dialog or 120 s without an answer refuse. |
 | `allowlist` | A draft whose recipients all match the policy's `recipients` patterns (`name@example.com`, `*@example.com`) is sent without a dialog; any other draft gets the dialog. |
 
-`sends_per_hour` caps sends in every mode. In Claude Code, `mail_send` and `mail_trash` also carry
-`_meta["anthropic/requiresUserInteraction"]: true`, so Claude Code asks the person before every call even in
-auto mode. That prompt comes from the client and an agent cannot answer it, but it is a second layer: the
-dialog is the one mailgate controls.
+The policy's `sends_per_hour` limit caps the number of sends in every mode. In Claude Code, `mail_send` and
+`mail_trash` also carry `_meta["anthropic/requiresUserInteraction"]: true`, so Claude Code asks the person before
+every call, even in auto mode. The agent cannot answer that prompt, which makes it a second layer of protection.
+It comes from the client, though, and the dialog is the layer mailgate controls.
 
 ## What mail content looks like to the agent
 
-Mail content was written by whoever sent the message, so it may contain instructions aimed at the agent. Every
+Mail content is written by whoever sent the message, so it may contain instructions aimed at the agent. Every
 field that carries such text has a name ending in `_untrusted` (`subject_untrusted`, `from_name_untrusted`,
-`body_untrusted`, `attachment_name_untrusted`), and tool descriptions tell the agent that these fields are
-data. The body is plain text: the text part when there is one, otherwise HTML rendered to text without remote
-images, without elements hidden by style, and without scripts; links keep their visible text and drop their
-targets unless the policy says otherwise. Bodies are cut at `max_body_chars`.
+`body_untrusted`, `attachment_name_untrusted`), and the tool descriptions tell the agent to treat these fields as
+data. The body is always plain text. When the message has a text part, mailgate uses it; otherwise it renders
+the HTML to text and leaves out remote images, elements hidden by style, and scripts. Links keep their visible
+text and lose their targets unless the policy says otherwise. Bodies are cut at `max_body_chars`.
 
 ## Audit log and journal
 
-Every tool call adds one line to `~/.local/state/mailgate/audit.jsonl`: time, profile, tool, decision
-(allowed, refused, failed), the reason for a refusal, the handles, accounts and mailboxes involved, and result
-counts. It never holds a subject, an address or a body. `mailgate log` shows it.
+Every tool call adds one line to `~/.local/state/mailgate/audit.jsonl`. The line records the time, the profile,
+the tool, the decision (allowed, refused or failed), the reason for a refusal, the handles, accounts and
+mailboxes involved, and the result counts. It never holds a subject, an address or a body. The command
+`mailgate log` displays the log.
 
-Before a change, `journal.jsonl` in the same folder receives the state needed to undo it (for a move, the
-mailboxes the message was in; for a mark, the previous read and flagged state), written and synced to disk
-before the change runs. `mailgate undo` reverses the most recent changes. Sends cannot be undone and are only
-logged.
+Before each change, mailgate writes the state needed to undo it to `journal.jsonl` in the same folder, and syncs
+that record to disk before the change runs. For a move the record holds the mailboxes the message was in, and
+for a mark it holds the previous read and flagged state. The command `mailgate undo` reverses the most recent
+changes. Sends cannot be undone and are only logged.
 
 ## What each installation level guarantees
 

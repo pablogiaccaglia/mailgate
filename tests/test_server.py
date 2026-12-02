@@ -100,7 +100,8 @@ def test_unusable_policy_leaves_only_mail_policy(tmp_path, mail, state, policy):
 def test_unknown_profile_leaves_only_mail_policy(tmp_path, mail, state):
     mcp, _, _ = start(tmp_path, mail, profile="admin")
     assert tool_names(mcp) == ["mail_policy"]
-    assert "no profile named 'admin'" in call(mcp, "mail_policy")["problem"]
+    report = call(mcp, "mail_policy")
+    assert "admin" not in report["problem"] and "mailgate doctor" in report["problem"]
 
 
 def test_policy_report(tmp_path, mail, state):
@@ -177,3 +178,14 @@ def test_draft_only_profile_has_no_send_tool(tmp_path, mail, state):
     policy["profiles"]["assistant"]["accounts"]["Work"]["capabilities"] += ["send"]
     mcp, _, _ = start(tmp_path, mail, policy=policy)
     assert "mail_send" not in tool_names(mcp)
+
+
+def test_a_policy_that_turns_unreadable_leaves_nothing_in_force(tmp_path, mail, state):
+    mcp, runtime, path = start(tmp_path, mail)
+    assert call(mcp, "mail_search", {"account": "Work"})
+    path.write_bytes(path.read_bytes().replace(b'"Junk"', b'"Societ\xe0"'))  # Latin-1, not UTF-8
+    with pytest.raises(ToolError, match="not usable"):
+        call(mcp, "mail_search", {"account": "Work"})
+    with pytest.raises(ToolError, match="not usable"):
+        call(mcp, "mail_search", {"account": "Work"})
+    assert "UTF-8" in runtime.error

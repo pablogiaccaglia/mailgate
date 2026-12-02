@@ -97,3 +97,12 @@ def test_log_prints_the_audit_lines(tmp_path, monkeypatch, capsys):
          "reason": "no visible message"}) + "\n")
     cli.main(["log"])
     assert "mail_get" in capsys.readouterr().out
+
+
+def test_policy_pin_fills_missing_identifiers(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "run_script", lambda name, *a, **k: [{"name": "Work", "id": UUID_A.lower()}])
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps({"version": 1, "accounts": {"Work": {"max": ["read"]}}, "default_profile": "p",
+                                "profiles": {"p": {"accounts": {"Work": {"capabilities": ["read"]}}}}}))
+    assert cli.main(["--policy", str(path), "policy", "pin"]) == 0
+    assert load_policy(path).accounts["Work"].uuid == UUID_A

@@ -9,9 +9,9 @@ from mailgate.policy import parse_policy
 POLICY = {
     "version": 1,
     "accounts": {
-        "Work": {"max": ["read", "flag", "organize", "draft"]},
-        "Personal": {"max": ["read"]},
-        "Gmail": {"max": ["read", "draft"]},
+        "Work": {"uuid": "6F1C2A3B-0000-4000-8000-000000000001", "max": ["read", "flag", "organize", "draft"]},
+        "Personal": {"uuid": "6F1C2A3B-0000-4000-8000-000000000002", "max": ["read"]},
+        "Gmail": {"uuid": "6F1C2A3B-0000-4000-8000-000000000003", "max": ["read", "draft"]},
     },
     "default_profile": "assistant",
     "profiles": {
@@ -182,20 +182,16 @@ def test_malformed_handles_are_refused(bad):
         parse_handle(bad)
 
 
-def test_handle_follows_a_message_whose_row_changed(mail):
+def test_handle_is_not_followed_to_a_new_row(mail):
     old = handle(mail, "work_inbox")
     mail.move_row(mail.rows["work_inbox"], 5000)
-    assert gate(mail).resolve(old).summary.row == 5000
-
-
-def test_follow_refuses_when_the_new_row_is_hidden(mail):
-    old = handle(mail, "work_inbox")
-    row = mail.rows["work_inbox"]
-    mail.move_row(row, 5000)
-    msg = mail.messages_[5000]
-    msg.summary = type(msg.summary)(**{**msg.summary.__dict__, "mailboxes": ("HR",)})
     with pytest.raises(Refused, match="no visible message"):
         gate(mail).resolve(old)
+
+
+def test_page_number_is_capped(mail):
+    with pytest.raises(Refused, match="between 1 and 1000"):
+        gate(mail).search(page=1001)
 
 
 def test_message_body_is_capped_by_policy(mail):
