@@ -136,3 +136,11 @@ def test_save_through_http(running, app):
     port, key = running
     status, body = request(port, "POST", "/api/save", key=key, body=form(), origin=f"http://127.0.0.1:{port}")
     assert status == 200 and json.loads(body)["saved"] and app.policy_path.exists()
+
+
+def test_saving_keeps_an_existing_pin(app, monkeypatch):
+    app.save(form())
+    other = "6F1C2A3B-0000-4000-8000-0000000000BB"
+    app.list_accounts = lambda: [{"name": "Work", "id": other}, ACCOUNTS[1]]
+    out = app.save(form())
+    assert out["saved"] and load_policy(app.policy_path).accounts["Work"].uuid == UUID

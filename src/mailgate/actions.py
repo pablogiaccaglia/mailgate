@@ -12,18 +12,21 @@ attachments are therefore not carried into a forward.
 
 from __future__ import annotations
 
+import fcntl
 import re
+import subprocess
 import time
 import unicodedata
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import confirm, journal
+from . import confirm, journal, scripts
 from .backend import MailError, Summary
 from .gate import Gate, Refused, Visible, make_handle
 
-ADDRESS = re.compile(r"^[^@\s<>,;\"]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
+# Plain ASCII before the @: no invisible or direction-changing characters that could disguise an address.
+ADDRESS = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
 MAILBOX_NAME = re.compile(r"^[^/\x00-\x1f\x7f]{1,100}$")
 
 
@@ -122,7 +125,7 @@ class Actions:
             s = seen.summary
             change = journal.before("move", self.gate.profile.name, state(s), account=account, row=s.row, gid=s.gid,
                                     source=source, target=target)
-            self.backend.move(account, s.row, source, target)
+            self.backend.move(account, s.row, self.backend.script_mailbox(s.row), target)
             after = self._wait(s.row, lambda x: x is None or target in x.mailboxes)
             if after is None:
                 follow = [r for r in self.backend.rows_for_gid(s.gid, account) if r != s.row]
@@ -146,6 +149,9 @@ class Actions:
     def _organize_mailbox(self, account: str, name: str) -> str:
         for mb, caps in self.gate.mailboxes(account):
             if mb.path == name.strip().strip("/") or (mb.path.upper() == name.strip().upper() == "INBOX"):
+                if is_special_mailbox(mb.path) or mb.all_mail:
+                    raise Refused(f"{mb.path!r} is one of Mail's own mailboxes (Trash, Junk, Sent, Drafts or a Gmail"
+                                  " label of Gmail's); use mail_trash to move messages to Trash")
                 if "organize" not in caps:
                     raise Refused(f"you may not move messages into {mb.path!r}")
                 return mb.path
@@ -278,8 +284,11 @@ class Actions:
         if data is not None:
             with open(dest, "xb") as fh:
                 fh.write(data)
+            _quarantine(dest)
         else:
             self.backend.save_attachment_by_script(seen.summary.account, seen.summary.row, name, str(dest))
+            if dest.exists():
+                _quarantine(dest)
         saved = dest.exists()
         journal.after(change, "saved" if saved else "not_saved")
         if not saved:
@@ -287,11 +296,16 @@ class Actions:
         return {"saved_to": str(dest), "size": dest.stat().st_size}
 
     # sending ----------------------------------------------------------------------------------------------------
-    def _sends_in_last_hour(self) -> int:
-        since = datetime.now().astimezone() - timedelta(hours=1)
+    MAX_RECIPIENTS = 20
+    DIALOG_CHARS = 1700
+    DECLINES_ALLOWED = 3  # declined dialogs within DECLINE_WINDOW before mailgate stops asking for a while
+    DECLINE_WINDOW = timedelta(minutes=10)
+
+    def _recent(self, action: str, within: timedelta, outcome) -> int:
+        since = datetime.now().astimezone() - within
         count = 0
         for change in journal.changes():
-            if change.get("action") != "send" or change.get("outcome") != "sent":
+            if change.get("action") != action or not outcome(change.get("outcome")):
                 continue
             try:
                 when = datetime.fromisoformat(change["time_utc"])
@@ -300,6 +314,21 @@ class Actions:
             if when >= since:
                 count += 1
         return count
+
+    def _sends_in_last_hour(self) -> int:
+        # Every send that reached Mail counts, whatever was learnt afterwards (a send whose after-line is missing
+        # counts too, because the before-line is written before Mail is asked).
+        return self._recent("send", timedelta(hours=1),
+                            lambda o: o is None or str(o).startswith("sent"))
+
+    def _declined_recently(self) -> int:
+        return sum(self._recent(a, self.DECLINE_WINDOW, lambda o: str(o or "").startswith("not_confirmed"))
+                   for a in ("send", "trash"))
+
+    def _check_declines(self) -> None:
+        if self._declined_recently() >= self.DECLINES_ALLOWED:
+            raise Refused("the mailbox owner declined several requests in the last ten minutes; mailgate will not ask"
+                          " again for a while")
 
     def send(self, draft_handle: str) -> dict:
         rules = self.gate.profile.send
@@ -320,44 +349,42 @@ class Actions:
         recipients = to + cc + bcc
         if not recipients:
             raise Refused("the draft has no recipients")
+        if len(recipients) > self.MAX_RECIPIENTS:
+            raise Refused(f"mailgate sends to at most {self.MAX_RECIPIENTS} recipients; send this draft from Mail")
         _addresses(recipients, "recipients")
         acct = self._draft_account(s.account)
         sender = acct.addresses[0]
         limit = self.gate.policy.limits["sends_per_hour"]
-        if self._sends_in_last_hour() >= limit:
-            raise Refused(f"the policy allows {limit} sends per hour, and that many were sent in the last hour")
         outside = [r for r in recipients if not rules.recipient_allowed(r)]
-        if rules.mode == "confirm" or outside:
-            lines = [f"From: {sender}", f"To: {', '.join(to) or '-'}"]
-            if cc:
-                lines.append(f"Cc: {', '.join(cc)}")
-            if bcc:
-                lines.append(f"Bcc: {', '.join(bcc)}")
-            shown = 600
-            lines += [f"Subject: {s.subject}", ""]
-            if len(msg.text) > shown:
-                lines.append(f"[The text has {len(msg.text)} characters; the first {shown} are shown. Open the draft"
-                             " in Mail to read all of it before sending.]")
-            lines.append(msg.text[:shown] + ("…" if len(msg.text) > shown else ""))
-            if outside and rules.mode == "allowlist":
-                lines.insert(0, f"Not on your list of recipients: {', '.join(outside)}\n")
-            choice = self._ask("An AI agent wants to send this email", "\n".join(lines), "Send")
-            if choice != "confirm":
-                journal.after(journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
-                                             recipients=len(recipients)), f"not_confirmed:{choice}")
-                raise Refused("the person did not confirm the send" + (" in time" if choice == "timeout" else "")
-                              + "; the draft is still in Drafts")
-        newest = self.backend.newest_row()
-        change = journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
-                                recipients=len(recipients), asked=rules.mode == "confirm" or bool(outside))
-        self.backend.send_message(s.account, sender, s.subject, msg.text, to, cc, bcc)
-        journal.after(change, "sent")
+        must_ask = rules.mode == "confirm" or bool(outside)
+        # One send at a time across every mailgate process, from the cap check until the send is recorded, so
+        # parallel calls cannot all pass the cap while a dialog is open.
+        scripts.STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with open(scripts.STATE_DIR / "send.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if self._sends_in_last_hour() >= limit:
+                raise Refused(f"the policy allows {limit} sends per hour, and that many were sent in the last hour")
+            if must_ask:
+                self._check_declines()
+                text = self._send_dialog_text(sender, to, cc, bcc, s.subject, msg.text,
+                                              outside if rules.mode == "allowlist" else [])
+                choice = self._ask("An AI agent wants to send this email", text, "Send")
+                if choice != "confirm":
+                    journal.after(journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
+                                                 recipients=len(recipients)), f"not_confirmed:{choice}")
+                    raise Refused("the person did not confirm the send" + (" in time" if choice == "timeout" else "")
+                                  + "; the draft is still in Drafts")
+            newest = self.backend.newest_row()
+            change = journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
+                                    recipients=len(recipients), asked=must_ask)
+            self.backend.send_message(s.account, sender, s.subject, msg.text, to, cc, bcc)
+            journal.after(change, "sent")
         note = None
         try:
             self.backend.trash(s.account, s.row)
         except MailError:
             note = "sent, but the draft could not be moved to Trash; delete it in Mail"
-        actual = self._sent_from(s.account, s.subject, newest)
+        actual = self._sent_from(s.account, s.subject, newest, acct.addresses)
         warning = None
         if actual is not None and actual.lower() != sender.lower():
             warning = f"Mail sent it from {actual}, not from {sender}; check the account's outgoing server in Mail"
@@ -366,15 +393,44 @@ class Actions:
         return {"outcome": "sent", "from": actual or sender, "recipients": len(recipients), "note": note,
                 "warning": warning}
 
-    def _sent_from(self, account: str, subject: str, newer_than: int) -> str | None:
-        """The sender address of the sent copy, read from the index (None when it does not show in time)."""
+    def _send_dialog_text(self, sender, to, cc, bcc, subject, body, outside) -> str:
+        """The dialog text. Header lines are never shortened; only the body is, and the dialog says so."""
+        head = []
+        if outside:
+            head.append(f"Not on your list of recipients: {', '.join(outside)}\n")
+        head += [f"From: {sender}", f"To: {', '.join(to) or '-'}"]
+        if cc:
+            head.append(f"Cc: {', '.join(cc)}")
+        if bcc:
+            head.append(f"Bcc: {', '.join(bcc)}")
+        head += [f"Subject: {subject[:300]}", ""]
+        header = "\n".join(head)
+        if len(header) > self.DIALOG_CHARS - 200:
+            raise Refused("the recipients do not fit in the confirmation dialog; send this draft from Mail")
+        room = min(600, self.DIALOG_CHARS - len(header) - 160)
+        if len(body) > room:
+            note = (f"[The text has {len(body)} characters; the first {room} are shown. Open the draft in Mail to"
+                    " read all of it before sending.]\n")
+            return header + "\n" + note + body[:room] + "…"
+        return header + "\n" + body
+
+    def _sent_from(self, account: str, subject: str, newer_than: int, own: tuple[str, ...]) -> str | None:
+        """The sender address of the sent copy, read from the index (None when it does not show in time).
+
+        Only mailboxes the profile may see are searched, and only a copy addressed from one of the account's own
+        addresses, or a copy in a visible Sent mailbox, counts, so a message from someone else that happens to share
+        the subject cannot be reported.
+        """
         from .backend import Query
 
         deadline = self._clock() + self.WAIT_SECONDS
-        scope = {account: frozenset(mb.path for mb in self.backend.mailboxes(account))}
+        scope = self.gate.scope(account)
         while True:
             for summary in self.backend.search(Query(scope=scope, subject=subject, drafts=False, limit=10)):
-                if summary.row > newer_than and summary.subject.strip() == subject.strip():
+                if summary.row <= newer_than or summary.subject.strip() != subject.strip():
+                    continue
+                if summary.sender_address.lower() in {a.lower() for a in own} or any(
+                        "sent" in m.lower() or "inviat" in m.lower() for m in summary.mailboxes):
                     return summary.sender_address
             if self._clock() >= deadline:
                 return None
@@ -383,12 +439,15 @@ class Actions:
     # trash ------------------------------------------------------------------------------------------------------
     def trash(self, handles: list[str]) -> list[dict]:
         targets = self._resolve_all(handles, "trash")
+        self._check_declines()
         listing = "\n".join(f"- {v.summary.account}: {v.summary.subject[:80]} ({v.summary.sender_address})"
-                             for v in targets[:15])
+                            for v in targets[:15])
         more = f"\n… and {len(targets) - 15} more" if len(targets) > 15 else ""
         choice = self._ask(f"An AI agent wants to move {len(targets)} message(s) to Trash", listing + more,
                            "Move to Trash")
         if choice != "confirm":
+            journal.after(journal.before("trash", self.gate.profile.name, {}, count=len(targets)),
+                          f"not_confirmed:{choice}")
             raise Refused("the person did not confirm moving these messages to Trash; nothing changed")
         results = []
         for seen in targets:
@@ -408,6 +467,28 @@ class Actions:
     def drafts(self, account: str, page: int = 1) -> list[Visible]:
         self._draft_account(account)
         return self.gate.search(account=account, drafts=True, page=page)
+
+
+SPECIAL_NAMES = {
+    "trash", "deleted messages", "deleted items", "bin", "cestino", "posta eliminata", "eliminati", "junk",
+    "junk e-mail", "junk email", "spam", "posta indesiderata", "sent", "sent messages", "sent items", "sent mail",
+    "posta inviata", "inviati", "drafts", "bozze", "outbox", "posta in uscita",
+}
+
+
+def is_special_mailbox(path: str) -> bool:
+    """Mail's own mailboxes, which a move must not target: Trash and Junk would skip the trash capability and its
+    dialog, and Sent, Drafts and Outbox are Mail's to manage. Gmail's own labels sit under "[Gmail]/" or
+    "[Google Mail]/". Names are matched in English and Italian; other languages need adding."""
+    if path.startswith(("[Gmail]/", "[Google Mail]/")):
+        return True
+    return path.rsplit("/", 1)[-1].strip().lower() in SPECIAL_NAMES
+
+
+def _quarantine(path: Path) -> None:
+    """Mark a saved attachment as downloaded, so macOS checks it (Gatekeeper) before it opens."""
+    value = f"0081;{int(time.time()):08x};mailgate;"
+    subprocess.run(["xattr", "-w", "com.apple.quarantine", value, str(path)], capture_output=True, timeout=10)
 
 
 def safe_file_name(name: str) -> str:

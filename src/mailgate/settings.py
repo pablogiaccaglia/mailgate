@@ -130,12 +130,17 @@ class SettingsApp:
             if old_grants.get(name, {}).get("overrides"):
                 grant["overrides"] = old_grants[name]["overrides"]
             grants[name] = grant
+        old_pins = {n: b.get("uuid") for n, b in (old.get("accounts") or {}).items() if isinstance(b, dict)}
         for name in set(grants) | {a for p in others.values() for a in p.get("accounts", {})}:
             used = set(grants.get(name, {}).get("capabilities", []))
             for p in others.values():
                 used |= set(p.get("accounts", {}).get(name, {}).get("capabilities", []))
-            ceilings[name] = {"uuid": uuids[name], "max": [c for c in CAPABILITIES if c in used]} if name in uuids \
-                else {"max": [c for c in CAPABILITIES if c in used]}
+            # An existing pin is kept: re-pinning to whatever account holds the name now would expose a different
+            # account without asking. A new account is pinned to Mail's identifier for it.
+            pin = old_pins.get(name) or uuids.get(name)
+            if not pin:
+                raise PolicyError(f"Mail has no account named {name!r} to pin")
+            ceilings[name] = {"uuid": pin, "max": [c for c in CAPABILITIES if c in used]}
         send = form.get("send") or {}
         profile: dict = {"accounts": grants, "send": {"mode": send.get("mode", "draft_only")}}
         recipients = [r.strip() for r in send.get("recipients", []) if r.strip()]

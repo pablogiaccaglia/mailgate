@@ -109,12 +109,13 @@ def test_gmail_keeping_the_source_label_is_reported(mail):
 
 
 def test_message_in_several_mailboxes_needs_from_mailbox(mail):
+    mail.add_mailbox("Work", "Projects")
     row = mail.add_message("Work", ("INBOX", "Clients"), subject="Two labels")
     handle = make_handle(mail.summary(row))
     with pytest.raises(Refused, match="say which one"):
-        actions(mail).move([handle], "Sent Messages")
-    out = actions(mail).move([handle], "Sent Messages", from_mailbox="inbox")
-    assert sorted(out[0]["mailboxes"]) == ["Clients", "Sent Messages"]
+        actions(mail).move([handle], "Projects")
+    out = actions(mail).move([handle], "Projects", from_mailbox="inbox")
+    assert sorted(out[0]["mailboxes"]) == ["Clients", "Projects"]
 
 
 def test_move_across_accounts_is_refused(mail):
@@ -415,3 +416,103 @@ def test_dialog_says_when_the_text_is_longer_than_shown(mail):
     handle = acts.draft("Work", ["bob@example.com"], "Long", "word " * 400)["handle"]
     acts.send(handle)
     assert "2000 characters; the first 600 are shown" in asker.asked[0][1]
+
+
+# audit fixes ----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("target", ["Sent Messages", "Drafts"])
+def test_moves_into_mails_own_mailboxes_are_refused(mail, target):
+    with pytest.raises(Refused, match="use mail_trash"):
+        actions(mail).move([h(mail, "inbox")], target)
+    assert not [c for c in mail.calls if c.startswith("move:")]
+
+
+@pytest.mark.parametrize("path", ["Trash", "Deleted Messages", "INBOX/Junk", "Cestino", "[Gmail]/Spam", "Spam"])
+def test_special_mailbox_names(path):
+    from mailgate.actions import is_special_mailbox
+    assert is_special_mailbox(path)
+
+
+def test_ordinary_mailboxes_are_not_special():
+    from mailgate.actions import is_special_mailbox
+    assert not any(is_special_mailbox(p) for p in ("INBOX", "Clients", "Clients/Sentinel", "Trash talk"))
+
+
+def test_too_many_recipients_are_refused(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm"))
+    to = [f"person{n}@example.com" for n in range(21)]
+    with pytest.raises(Refused, match="at most 20 recipients"):
+        acts.send(acts.draft("Work", to, "Many", "Body")["handle"])
+    assert asker.asked == [] and mail.sent == []
+
+
+def test_dialog_never_cuts_recipient_lines(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm"))
+    to = [f"a.rather.long.colleague.address.number{n}@example.com" for n in range(19)] + ["last@example.org"]
+    acts.send(acts.draft("Work", to, "Many", "word " * 300)["handle"])
+    text = asker.asked[0][1]
+    assert "last@example.org" in text and len(text) <= 1700 and "characters; the first" in text
+
+
+def test_address_with_direction_override_is_refused(mail):
+    with pytest.raises(Refused, match="not an email address"):
+        actions(mail).draft("Work", ["alice\u202emoc.elpmaxe@example.org"], "Hi", "Body")
+
+
+def test_declines_stop_further_dialogs(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm"), answer="cancel")
+    for _ in range(3):
+        with pytest.raises(Refused, match="did not confirm"):
+            acts.send(a_draft(acts))
+    with pytest.raises(Refused, match="declined several requests"):
+        acts.send(a_draft(acts))
+    assert len(asker.asked) == 3
+
+
+def test_a_send_from_another_address_still_counts_for_the_cap(mail):
+    acts, _ = sender_actions(mail, send_policy("allowlist", ["*@example.com"], sends_per_hour=1))
+    real_send = mail.send_message
+    mail.send_message = lambda account, sender, *rest: real_send(account, "other@example.org", *rest)
+    acts.send(a_draft(acts))
+    with pytest.raises(Refused, match="1 sends per hour"):
+        acts.send(a_draft(acts))
+
+
+def test_sent_from_ignores_hidden_mailboxes(mail):
+    acts, _ = sender_actions(mail, send_policy("allowlist", ["*@example.com"]))
+
+    def lands_in_hr(account, sender, subject, *rest):
+        mail.add_message(account, ("HR",), subject=subject, sender="hidden.sender@example.org")
+
+    mail.send_message = lands_in_hr
+    out = acts.send(a_draft(acts))
+    assert "hidden.sender" not in str(out)
+
+
+def test_parallel_sends_cannot_both_pass_a_cap_of_one(mail):
+    import threading
+
+    acts, _ = sender_actions(mail, send_policy("confirm", sends_per_hour=1))
+    drafts = [a_draft(acts), a_draft(acts)]
+    results = []
+
+    def run(handle):
+        try:
+            results.append(acts.send(handle)["outcome"])
+        except Refused as exc:
+            results.append(str(exc))
+
+    threads = [threading.Thread(target=run, args=(d,)) for d in drafts]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert results.count("sent") == 1 and len(mail.sent) == 1
+
+
+def test_saved_attachment_is_quarantined(mail, tmp_path, monkeypatch):
+    import mailgate.actions as actions_module
+    marked = []
+    monkeypatch.setattr(actions_module, "_quarantine", lambda path: marked.append(path))
+    with_attachment(mail)
+    out = actions(mail, save_policy(tmp_path)).save_attachment(h(mail, "inbox"), "bill.pdf")
+    assert [str(p) for p in marked] == [out["saved_to"]]
