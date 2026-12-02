@@ -9,8 +9,10 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 ## Where things stand (2 Dec 2026)
 
 The project started on 2 Dec 2026. The audit of the existing tools and the online research are done and their
-findings are recorded below. The repository skeleton exists. Phase 0 (spikes that decide the read path and the
-script language) is in progress.
+findings are recorded below. The repository skeleton exists. Phase 0 has settled the read path and the script
+language: listing and search read Mail's index database, single messages and every change go through
+JavaScript for Automation scripts addressed by message id. Whether a message keeps its id when moved is still
+open, because the test account cannot send mail at the moment (step 0.3).
 
 ## Decisions
 
@@ -29,6 +31,9 @@ script language) is in progress.
 | Tool exposure | Tools whose capability the active profile does not grant anywhere are not registered at all. Annotations such as `readOnlyHint` are set accurately but never relied on. | default |
 | Message selection | Every tool takes message handles returned by search or thread tools; no tool selects a message by subject text. | default |
 | Send default | `draft_only`: no send tool exists unless the policy turns sending on. | default |
+| Read path | Listing, search and threads from Mail's index database (read-only); bodies from message files with Full Disk Access, from scripts otherwise; changes through scripts. Measured: 0.05 s against 42 s for the newest 50 of an 86,525-message inbox. | default, 2 Dec |
+| Script language | JavaScript for Automation, values through `argv`, JSON output; AppleScript only where JXA has a defect for an operation. | default, 2 Dec |
+| Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
 
 ## Steps
 
@@ -38,9 +43,9 @@ States are `todo`, `doing`, `done` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 0.1 | Repository skeleton: licence, `pyproject.toml`, `CLAUDE.md`, this file, `tools/check_tree.py`; private GitHub repository | doing | |
-| 0.2 | Read-speed measurements on a 86,525-message inbox and a 4,183-message one, one query at a time on an idle Mail; decide whether script reads are enough or search needs Mail's index | todo | |
-| 0.3 | Compare AppleScript and JavaScript for Automation on argument passing, structured output and bulk reads; check in the test mailbox whether a message id survives a move | todo | |
+| 0.1 | Repository skeleton: licence, `pyproject.toml`, `CLAUDE.md`, this file, `tools/check_tree.py`; private GitHub repository | done | commit 6dbea87; tree check reads 6 account identities from Mail and rejects a probe file holding a real address |
+| 0.2 | Read-speed measurements on a 86,525-message inbox and a 4,183-message one, one query at a time on an idle Mail; decide whether script reads are enough or search needs Mail's index | done | Scripts: 42 s for the newest 50 on the large inbox. Index: 0.05-0.3 s for every listing and search tried. Decision: reads from the index ("Read path" below) |
+| 0.3 | Compare AppleScript and JavaScript for Automation on argument passing, structured output and bulk reads; check in the test mailbox whether a message id survives a move | done | JXA chosen ("Scripts" below). On Gmail the id survives a move, but the scripted move kept the INBOX label ("Moves on Gmail" below). Non-Gmail IMAP not tested: no writable account |
 | 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | todo | |
 | 0.5 | Write the design spec in `docs/design.md` from the plan and the spike results | todo | |
 
@@ -241,11 +246,82 @@ Measured on the development Mac (macOS 15.6, six accounts) on 2 Dec 2026, throug
 | Count by subject (`whose subject contains`) | 0.96 s | no answer in 100 s |
 | Count received in the last 7 days | 1.35 s | 97 s, returned 0 |
 
-The large-inbox numbers are provisional, because they ran right after a walk of every mailbox that was stopped
-at 90 s on the caller's side but may have kept running inside Mail, and Mail answers script requests one at a
-time. Step 0.2 repeats them one at a time. Two consequences already hold: one slow request blocks every later
-one, so each request must be bounded by construction; and search on a mailbox of this size probably needs
-Mail's index database.
+Those large-inbox failures ran right after a walk of every mailbox that was stopped at 90 s on the caller's side
+but kept running inside Mail, which answers script requests one at a time. Repeated one at a time on an idle
+Mail (step 0.2, same day):
+
+| Query, through scripts | 4,183-message IMAP inbox | 86,525-message Gmail inbox |
+|---|---|---|
+| Id of the newest message | 0.53 s | 28.4 s first, 1.95 s repeated |
+| Id, subject and date of the newest 50 | 2.66 s | 43.4 s, then 41.9 s |
+| One message by id (`whose id is`) | 0.27 s | not repeated |
+| Body of one message by direct reference (`«class mssg» id N of mailbox`) | 0.27 s | 1.1-1.2 s |
+
+The same questions asked of Mail's index database (`~/Library/Mail/V10/MailData/Envelope Index`, SQLite, opened
+read-only), measured from the shell with `sqlite3`:
+
+| Query, through the index | Time | Rows |
+|---|---|---|
+| Newest 50 of the large inbox with subject, sender, read and flagged state | 0.051 s | 50 |
+| Newest 50 of the small inbox, same columns | 0.056 s | 50 |
+| Large inbox, subject contains a word | 0.30 s | 7 |
+| Large inbox, sender contains a word | 0.068 s | 1,191 |
+| Every mailbox of every account (133,282 messages), subject contains a word | 0.19 s | 397 |
+| One message by row id with its mailbox | 0.040 s | 1 |
+
+### Read path
+
+- The id a script sees for a message (`id of message`) equals the row id of that message in the index's
+  `messages` table (checked on four messages in two accounts), so a handle found through the index addresses
+  the same message in a script.
+- Mailboxes are rows of `mailboxes` with a URL `imap://<account UUID>/<mailbox path>`, the path URL-encoded.
+- Gmail is special: a Gmail message lives in the All Mail mailbox (`[Gmail]/Tutti i messaggi` in an Italian
+  setup), and its membership of INBOX or any other label is a row in `labels` (message, mailbox). Gmail label
+  mailboxes have `source` set to the All Mail mailbox. Other IMAP accounts store the mailbox directly in
+  `messages.mailbox`. Listing a mailbox therefore means "messages whose mailbox is M, or that carry label M".
+- A script that reads one Gmail message must address it in All Mail; addressing it through INBOX makes Mail
+  resolve the whole inbox first, which is what made the large-inbox script reads slow.
+- The message file is `<account UUID>/<mailbox path>.mbox/<store UUID>/Data/<digits of id div 1000, reversed,
+  one per folder>/Messages/<id>.emlx`, or `<id>.partial.emlx` when attachments were not downloaded.
+- Reading the index and the message files needs Full Disk Access for the process that reads them. A client
+  without it falls back to scripts: correct but slow on large mailboxes, and `mailgate doctor` says so.
+- Dates in `messages.date_received` are Unix seconds.
+
+Decision (default, recorded in Decisions): listing, search and threads come from the index; message bodies come
+from the message files where Full Disk Access is held and from scripts otherwise; every change goes through
+scripts. Phase 6 therefore moves into phase 1.
+
+### Scripts
+
+JavaScript for Automation (JXA) and AppleScript read one message equally fast (0.17 s against 0.27 s on the
+small inbox, 1.0-1.4 s against 1.1-1.2 s on the large one). JXA returns JSON with `JSON.stringify`, takes values
+through `function run(argv)`, and treated a hostile argument (`x" & do shell script "…`) as a plain account name
+that did not exist. AppleScript pitfalls met on the way: Mail's dictionary has a property named `message id`, so
+the reference form `message id N` does not compile inside a Mail `tell` block (the raw class `«class mssg» id N`
+works); list items returned by Mail are references that must be read by index before conversion to text.
+
+Decision (default): scripts are JXA; a script may be AppleScript where JXA has a known defect for that Mail
+operation (composing with recipients is the likely case), always with values through `argv` only.
+
+### Sending from the test account
+
+The first two self-addressed test messages stayed in the Outbox and Mail moved them to Drafts; Pablo then fixed
+the account. A third send left the Outbox within 10 s and arrived after about 30 s. The account's outgoing server
+still reports `authentication: none` to scripts after the fix, so that value does not show whether the account
+can send; `mailgate doctor` must not rely on it. Four copies of the failed attempts remain in the test account's
+Drafts.
+
+### Moves on Gmail
+
+The test message (row 153852, in All Mail with the labels INBOX and Important) was moved by script from INBOX to
+a new mailbox `mailgate-test`. Its row id stayed the same, and it gained the label `mailgate-test`, but it kept
+the INBOX label: after more than two minutes the index and the script view of the inbox both still showed it
+there. A scripted move on Gmail therefore behaved like "add label". Whether Mail removes the INBOX label later,
+or whether a move addressed through All Mail behaves differently, is not known yet; the move tool must check
+the index after a move and report what actually happened rather than assume.
+
+The index's `global_message_id` is shared by every copy of one RFC message (the sent copy and the received copy
+had the same value), so it identifies a message across mailboxes and accounts. Handles carry it with the row id.
 
 ### Patterns reused from the author's other tools
 
