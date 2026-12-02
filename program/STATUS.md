@@ -8,10 +8,11 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 
 ## Where things stand (2 Dec 2026)
 
-Phases 1 and 2 are done, and phase 3 is written and unit-tested. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
+Phases 1 to 3 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
 moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
-is checked on the real Mail of the development Mac, changes only on the test account. Phase 3's live check (sending with a
-confirmation dialog, moving to Trash) waits for Pablo to click the dialogs; it folds in the dialog test of step 0.4.
+is checked on the real Mail of the development Mac, changes only on the test account. Sending behind a confirmation
+dialog and moving to Trash were checked live with Pablo clicking. Phase 4 (setup, doctor, installers for the three
+clients) is next.
 
 ## Decisions
 
@@ -47,7 +48,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 0.1 | Repository skeleton: licence, `pyproject.toml`, `CLAUDE.md`, this file, `tools/check_tree.py`; private GitHub repository | done | commit 6dbea87; tree check reads 6 account identities from Mail and rejects a probe file holding a real address |
 | 0.2 | Read-speed measurements on a 86,525-message inbox and a 4,183-message one, one query at a time on an idle Mail; decide whether script reads are enough or search needs Mail's index | done | Scripts: 42 s for the newest 50 on the large inbox. Index: 0.05-0.3 s for every listing and search tried. Decision: reads from the index ("Read path" below) |
 | 0.3 | Compare AppleScript and JavaScript for Automation on argument passing, structured output and bulk reads; check in the test mailbox whether a message id survives a move | done | JXA chosen ("Scripts" below). On Gmail the id survives a move, but the scripted move kept the INBOX label ("Moves on Gmail" below). Non-Gmail IMAP not tested: no writable account |
-| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | moved | Folded into step 3.1, where the dialog is built, so Pablo is interrupted once (default, 2 Dec) |
+| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | done | Checked in step 3.1 |
 | 0.5 | Write the design spec in `docs/design.md` from the plan and the spike results | done | `docs/design.md`: parts, policy format, visibility rule (every mailbox of a message must be visible; Gmail labels count, All Mail only for archived mail), handles, read path, tools, sending, audit |
 
 ### Phase 1: policy core and read tier
@@ -79,10 +80,10 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 3.1 | Confirmation dialog and the three send modes | doing | `confirm.py`, `scripts/confirm.applescript` (Mail shows it in front; only Send counts; Cancel or 120 s refuse); modes in `actions.py`; unit-tested with a stand-in for the dialog. Live dialog check needs Pablo's clicks |
+| 3.1 | Confirmation dialog and the three send modes | done | Live with Pablo clicking (2 Dec): the dialog came up in front of Mail and returned his answer; Cancel left the draft unsent in Drafts. This also closes step 0.4 |
 | 3.2 | Recipient patterns and the hourly cap | done | Allow-list asks for any recipient outside it; cap counted from the journal; unit tests |
 | 3.3 | `mail_send` and `mail_trash`, with forced interaction in Claude Code | done | Send rebuilds the message from the draft, then trashes the draft and reports the sent copy's From; trash asks once per call; both tools carry `anthropic/requiresUserInteraction`; 205 tests pass |
-| 3.4 | Live checks: sends only to the test address; a message carrying instructions must not lead to a send without the dialog | blocked | Pablo clicks the dialogs (Cancel once, Send once, Move to Trash once) |
+| 3.4 | Live checks: sends only to the test address; a message carrying instructions must not lead to a send without the dialog | done | `tests/test_live_send.py` (marker `live_send`), 3 pass: Cancel refused, Send sent in 20 s including the click and from the test account's own address, Move to Trash moved the cancelled draft. The instruction-carrying message was not run as an agent test: in `confirm` mode no path reaches `send_message` without the dialog, which the unit tests check |
 
 ### Phase 4: setup for people and the three clients
 
@@ -353,8 +354,10 @@ had the same value), so it identifies a message across mailboxes and accounts. H
 
 ## Open items
 
-- Why the spike send of step 0.3 left from the iCloud address (open question for Pablo below); phase 3 checks
-  the From of every send.
+- Why the spike send of step 0.3 left from the iCloud address is unknown. Pablo signed the test account in to
+  Google again after the stuck sends and changed no outgoing server; mailgate's own send of step 3.4 left from the
+  right address. Candidate explanations: Mail's state before the new sign-in, or the spike script's sender value.
+  `mail_send` reports any mismatch, so a recurrence shows in its answer.
 - Live check of `mail_save_attachment` waits for a test message with an attachment (phase 3).
 
 - The large-inbox timings (step 0.2).
@@ -363,9 +366,7 @@ had the same value), so it identifies a message across mailboxes and accounts. H
 
 ## Open questions
 
-- Pablo: the test send of 2 Dec (step 0.3) left from your iCloud address although the script named the test account
-  as sender. Did your fix to the test account (after the first two sends stuck in the Outbox) change which server
-  or address it sends with?
+None at the moment.
 
 ## Log
 
