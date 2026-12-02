@@ -1,0 +1,55 @@
+{
+  "description": "Decision vectors for Profile.capabilities_for: given a profile, an account and the mailboxes a message belongs to, the capabilities the profile has on that message. Any other implementation of the policy must give the same answers.",
+  "policy": {
+    "version": 1,
+    "accounts": {
+      "Work": {"uuid": "6F1C2A3B-0000-4000-8000-000000000001", "max": ["read", "flag", "organize", "draft", "send", "save", "trash"]},
+      "Personal": {"max": ["read", "draft"]},
+      "Archive": {"max": ["read"]}
+    },
+    "default_profile": "assistant",
+    "profiles": {
+      "assistant": {
+        "accounts": {
+          "Work": {
+            "capabilities": ["read", "flag", "organize", "draft"],
+            "mailboxes": {"mode": "all_except", "names": ["Junk", "HR"]},
+            "overrides": {"Clients": ["read", "draft"], "Clients/ACME": ["read"]}
+          },
+          "Personal": {
+            "capabilities": ["read", "draft"],
+            "mailboxes": {"mode": "only", "names": ["INBOX", "Family"]}
+          }
+        },
+        "send": {"mode": "confirm"}
+      },
+      "reader": {
+        "accounts": {"Work": {"capabilities": ["read"], "mailboxes": {"mode": "only", "names": ["INBOX"]}}}
+      }
+    }
+  },
+  "cases": [
+    {"why": "visible mailbox, account capabilities apply", "profile": "assistant", "account": "Work", "mailboxes": ["INBOX"], "expect": ["draft", "flag", "organize", "read"]},
+    {"why": "INBOX matches whatever its letter case", "profile": "assistant", "account": "Work", "mailboxes": ["Inbox"], "expect": ["draft", "flag", "organize", "read"]},
+    {"why": "hidden mailbox", "profile": "assistant", "account": "Work", "mailboxes": ["HR"], "expect": []},
+    {"why": "child of a hidden mailbox is hidden", "profile": "assistant", "account": "Work", "mailboxes": ["HR/Payroll"], "expect": []},
+    {"why": "a name that only starts like a hidden mailbox is not its child", "profile": "assistant", "account": "Work", "mailboxes": ["HRM"], "expect": ["draft", "flag", "organize", "read"]},
+    {"why": "Gmail-style message in a visible and a hidden label is hidden", "profile": "assistant", "account": "Work", "mailboxes": ["INBOX", "HR"], "expect": []},
+    {"why": "override replaces the account capabilities", "profile": "assistant", "account": "Work", "mailboxes": ["Clients"], "expect": ["draft", "read"]},
+    {"why": "deepest override wins", "profile": "assistant", "account": "Work", "mailboxes": ["Clients/ACME"], "expect": ["read"]},
+    {"why": "override applies to children", "profile": "assistant", "account": "Work", "mailboxes": ["Clients/ACME/2026"], "expect": ["read"]},
+    {"why": "several labels give the intersection", "profile": "assistant", "account": "Work", "mailboxes": ["INBOX", "Clients"], "expect": ["draft", "read"]},
+    {"why": "message in no mailbox is not visible", "profile": "assistant", "account": "Work", "mailboxes": [], "expect": []},
+    {"why": "only-mode lists the inbox", "profile": "assistant", "account": "Personal", "mailboxes": ["INBOX"], "expect": ["draft", "read"]},
+    {"why": "only-mode hides everything else", "profile": "assistant", "account": "Personal", "mailboxes": ["Sent Messages"], "expect": []},
+    {"why": "only-mode includes children of a listed mailbox", "profile": "assistant", "account": "Personal", "mailboxes": ["Family/Photos"], "expect": ["draft", "read"]},
+    {"why": "account in the ceiling but not in the profile", "profile": "assistant", "account": "Archive", "mailboxes": ["INBOX"], "expect": []},
+    {"why": "account unknown to the policy", "profile": "assistant", "account": "Unlisted", "mailboxes": ["INBOX"], "expect": []},
+    {"why": "second profile narrows to reading the inbox", "profile": "reader", "account": "Work", "mailboxes": ["INBOX"], "expect": ["read"]},
+    {"why": "second profile hides other mailboxes", "profile": "reader", "account": "Work", "mailboxes": ["Clients"], "expect": []}
+  ],
+  "granted": {
+    "assistant": ["draft", "flag", "organize", "read"],
+    "reader": ["read"]
+  }
+}
