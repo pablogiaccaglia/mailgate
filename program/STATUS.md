@@ -11,8 +11,9 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 Phases 1 to 3 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
 moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
 is checked on the real Mail of the development Mac, changes only on the test account. Sending behind a confirmation
-dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is under way: setup, policy show and doctor work;
-the installers are written and tested on temporary config files.
+dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension. Live checks on the
+Aruba (IMAP) account found that drafts do not save there and that composing through Mail's scripting leaves hidden
+compose messages open in Mail; the way forward waits for Pablo (Open questions).
 
 ## Decisions
 
@@ -33,6 +34,9 @@ the installers are written and tested on temporary config files.
 | Send default | `draft_only`: no send tool exists unless the policy turns sending on. | default |
 | Read path | Listing, search and threads from Mail's index database (read-only); bodies from message files with Full Disk Access, from scripts otherwise; changes through scripts. Measured: 0.05 s against 42 s for the newest 50 of an 86,525-message inbox. | default, 2 Dec |
 | Script language | JavaScript for Automation, values through `argv`, JSON output; AppleScript only where JXA has a defect for an operation. | default, 2 Dec |
+| IMAP write tests | A second test target: a folder `mailgate-test` in an IMAP account of Pablo's (named in `program/LOCAL.md`); sends only to that account's own address; its other folders stay read-only for tests. | Pablo, 2 Dec |
+| First user's client | The Claude desktop app, so the desktop extension and a settings screen opened by double-click are on the critical path. | Pablo, 2 Dec |
+| Codex registration | mailgate registered in Pablo's Codex with the read-only profile (a backup of the config is kept in /tmp); a `codex exec` run saw the seven read tools and no send tool. | Pablo, 2 Dec |
 | Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
 | Full Disk Access | Required for the app that runs mailgate, including the Claude desktop app; no script path for listing. Setup asks for it, the README states that it is a broad permission. | Pablo, 2 Dec |
 | Gmail labels | A Gmail message belongs to its INBOX and user labels; only without those to Gmail's own labels (siblings of All Mail: Important, Starred, Sent, Spam, Trash, Drafts); only without any label to All Mail. Without this, "only INBOX" hid 4,894 of 89,107 Gmail inbox messages (those also marked Important). | default, 2 Dec |
@@ -91,7 +95,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|---|
 | 4.1 | `mailgate setup` and `mailgate policy show` | done | `cli.py`: setup asks per account for a preset (or takes `--account NAME=PRESET --yes`), pins Mail's account identifier, writes the policy atomically with mode 600 after validating it; `policy show` prints a table, `policy check` validates |
 | 4.2 | `mailgate doctor` | done | Run on the development Mac: policy, Mail scripting, Full Disk Access, which apps may control Mail (terminals flagged), the old apple-mail plugin in Claude Code and Codex, and registration in each client |
-| 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | doing | Installers for Claude Code, Codex and the Claude desktop app, tested on temporary config files and with `--dry-run`; `.claude-plugin/plugin.json` and `marketplace.json` written (server through `uvx` from the GitHub repository, usable once it is public). Waiting: a real Codex registration and a `codex exec` check, which change Pablo's Codex config |
+| 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | done | Installers for Claude Code, Codex and the Claude desktop app; plugin and marketplace manifests. Codex: registered with the read-only profile on the development Mac; a `codex exec` run listed the seven read tools, reported the policy correctly and found no tool able to send |
 | 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | blocked | Pablo installs the Claude desktop app |
 | 4.5 | One-command installer for a Mac with nothing installed | done | `install.sh` (uv if missing, `uv tool install`, setup, install for the clients found, doctor, privacy-setting instructions). Checked: `uv tool install` into a temporary folder gives working `mailgate` and `mailgate-mcp`, and the wheel holds all 11 Mail scripts. The `curl … | bash` route works only once the repository is public |
 
@@ -344,6 +348,20 @@ had the same value), so it identifies a message across mailboxes and accounts. H
   created by `draft.applescript` carry the test account as sender. Phase 3 must check the From of every test send
   before trusting a send path.
 
+### Drafts on the IMAP account, and compose messages that never close (2 Dec 2026, evening)
+
+- **Drafts do not save on the Aruba account.** Seven drafts created by `draft.applescript` for the Aruba account
+  (five seed drafts, one probe with `close … saving yes` after a 1 s delay) never reached Mail's index or the
+  account's Drafts mailbox. The same script saves drafts on the Gmail test account within seconds. The cause is
+  unknown; candidates: Mail saves a hidden outgoing message only on Gmail-style accounts, the account's setting for
+  where drafts are stored, or a save that needs a visible window.
+- **Compose messages pile up in Mail.** Every `make new outgoing message` from the draft and send scripts stays
+  open, hidden, in Mail: 18 were open after today's tests, all with test subjects. `close … saving no`, `delete` and
+  making one visible before closing all left the count at 18. They disappear when Mail quits (Mail may then ask
+  whether to save them). Any design that composes through Mail's scripting leaks one hidden message per draft or
+  send until Mail restarts.
+- Both block step 2.5 on IMAP and change how drafts and sends should be made; the options are in Open questions.
+
 ### Mailbox names on servers that nest folders in the inbox
 
 Aruba keeps every folder inside the inbox. Mail's index stores those folders as `INBOX/Trash`, `INBOX/Sent`, while
@@ -376,7 +394,11 @@ internal for finding message files.
 
 ## Open questions
 
-None at the moment.
+- Pablo: drafts and sends through Mail's scripting fail on the Aruba account and leave hidden compose messages
+  open in Mail. Options: (a) compose in a visible window that opens and closes on screen, if that saves on Aruba;
+  (b) mailgate writes drafts and sends over IMAP and SMTP itself, with the account's password read from the
+  Keychain (works the same on every account, larger change, a Keychain prompt per account); (c) support drafts and
+  sends on Gmail only for now.
 
 ## Log
 
