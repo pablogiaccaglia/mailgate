@@ -27,7 +27,7 @@ def ctx():
     caps = ["read", "draft", "send", "trash"]
     policy = parse_policy({
         "version": 1,
-        "accounts": {account: {"max": caps}},
+        "accounts": {account: {"uuid": {a.name: a.uuid for a in AppleMail().accounts()}[account], "max": caps}},
         "default_profile": "live",
         "profiles": {"live": {"accounts": {account: {"capabilities": caps}}, "send": {"mode": "confirm"}}},
     })

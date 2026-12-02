@@ -23,16 +23,17 @@ def setup():
     if len(names) != 2:
         pytest.skip("set MAILGATE_LIVE_ACCOUNTS to two Mail account names")
     first, second = names
+    backend = AppleMail()
+    ids = {a.name: a.uuid for a in backend.accounts()}
     policy = parse_policy({
         "version": 1,
-        "accounts": {first: {"max": ["read"]}, second: {"max": ["read"]}},
+        "accounts": {first: {"uuid": ids[first], "max": ["read"]}, second: {"uuid": ids[second], "max": ["read"]}},
         "default_profile": "live",
         "profiles": {"live": {"accounts": {
             first: {"capabilities": ["read"], "mailboxes": {"mode": "only", "names": ["INBOX"]}},
             second: {"capabilities": ["read"]},
         }}},
     })
-    backend = AppleMail()
     return Gate(policy, backend), backend, first, second
 
 

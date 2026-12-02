@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .backend import Attachment, Query, Summary
+from .sanitize import tidy
 
 MAIL_ROOT = Path.home() / "Library" / "Mail"
 
@@ -153,6 +154,14 @@ class IndexReader:
         )
         return self.db.execute(sql, [*params, limit, offset]).fetchall()
 
+    def other_rows_of(self, rows_gids: list[tuple[int, int]]) -> dict[int, list[int]]:
+        """For each (row, gid), the mailbox rows of the other rows that share the gid (any account)."""
+        out: dict[int, list[int]] = {}
+        for row, gid in rows_gids:
+            out[row] = [mb for (mb,) in self.db.execute(
+                "select mailbox from messages where global_message_id = ? and ROWID != ? and deleted = 0", (gid, row))]
+        return out
+
     def newest_row(self) -> int:
         return self.db.execute("select ifnull(max(ROWID), 0) from messages").fetchone()[0]
 
@@ -167,7 +176,7 @@ class IndexReader:
             "where r.message = ? order by r.type, r.position",
             (row,),
         ):
-            shown = f"{comment} <{address}>" if comment else address
+            shown = tidy(f"{comment} <{address}>" if comment else address)
             (to if kind == RECIPIENT_TO else cc if kind == RECIPIENT_CC else []).append(shown)
         return tuple(to), tuple(cc)
 
@@ -183,9 +192,9 @@ def summary_from_row(raw, account: str, mailboxes: tuple[str, ...]) -> Summary:
         gid=gid,
         account=account,
         mailboxes=mailboxes,
-        subject=(prefix or "") + (subject or ""),  # Mail keeps "Re: " and "Fwd: " in a separate column
-        sender_name=name or "",
-        sender_address=address or "",
+        subject=tidy((prefix or "") + (subject or "")),  # Mail keeps "Re: " and "Fwd: " in a separate column
+        sender_name=tidy(name or ""),
+        sender_address=tidy(address or ""),
         date_received=_ts(date),
         read=bool(read),
         flagged=bool(flagged),

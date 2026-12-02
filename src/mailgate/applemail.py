@@ -141,6 +141,12 @@ class AppleMail:
                 linked = labels.get(raw[0], [])
                 system = lay.system.get(account, frozenset())
                 chosen = [m for m in linked if m not in system] or [m for m in linked if m in system]
+                if not chosen:
+                    # An unlabelled All Mail row can be the second copy of a message stored elsewhere in the account,
+                    # as Gmail does for drafts; it then belongs where the other copy is, so hiding Drafts hides both.
+                    own = {b.row for b in lay.by_account.get(account, [])}
+                    chosen = [m for m in self.index.other_rows_of([(raw[0], raw[1])])[raw[0]]
+                              if m in own and m != box.row]
                 # A label whose mailbox is still unknown gets a name no policy lists, so it counts as hidden.
                 paths = (tuple(self._name(account, lay.boxes[m].path) if m in lay.boxes
                                else f"<unknown mailbox {m}>" for m in chosen)
@@ -179,8 +185,16 @@ class AppleMail:
                 ]
                 opt_params = [*p_user, *p_hu, *p_user, *p_sys, *p_hs]
                 if allm in visible:
-                    options.append(f"(not {has_user} and not {has_sys})")
-                    opt_params += [*p_user, *p_sys]
+                    # Archived: no label. A copy stored in another mailbox of the account (Gmail drafts) must be in a
+                    # visible one, and if there is such a copy, the row belongs there rather than to All Mail.
+                    own = [b.row for b in rows if b.row != allm]
+                    own_marks = ",".join("?" * len(own)) or "null"
+                    vis_marks = ",".join("?" * len(visible))
+                    copies_ok = (f"not exists(select 1 from messages o where o.global_message_id = m.global_message_id"
+                                 f" and o.ROWID != m.ROWID and o.deleted = 0 and o.mailbox in ({own_marks})"
+                                 f" and o.mailbox not in ({vis_marks}))")
+                    options.append(f"(not {has_user} and not {has_sys} and {copies_ok})")
+                    opt_params += [*p_user, *p_sys, *own, *visible]
                 parts.append(f"(m.mailbox = ? and ({' or '.join(options)}))")
                 params += [allm, *opt_params]
         if not parts:

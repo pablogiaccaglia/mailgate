@@ -128,7 +128,7 @@ def summary_dict(v: Visible) -> dict:
         "mailboxes": list(s.mailboxes),
         "date_received": s.date_received.isoformat() if s.date_received else None,
         "from_name_untrusted": s.sender_name,
-        "from_address": s.sender_address,
+        "from_address_untrusted": s.sender_address,
         "subject_untrusted": s.subject,
         "read": s.read,
         "flagged": s.flagged,
@@ -262,8 +262,8 @@ def build_server(runtime: Runtime) -> MCPServer:
         seen, msg = runtime.gate().message(handle, max_chars)
         return {
             **summary_dict(seen),
-            "to": list(msg.to),
-            "cc": list(msg.cc),
+            "to_untrusted": list(msg.to),
+            "cc_untrusted": list(msg.cc),
             "body_untrusted": msg.text,
             "attachments": [{"name_untrusted": a.name, "type": a.mime_type, "size": a.size} for a in msg.attachments],
         }

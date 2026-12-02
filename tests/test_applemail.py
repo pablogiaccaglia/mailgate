@@ -39,6 +39,7 @@ BOXES = [
     (13, f"imap://{GMAIL}/%5BGmail%5D/Important", 10),
     (14, f"imap://{GMAIL}/%5BGmail%5D/Spam", 10),
     (15, f"imap://{GMAIL}/Scripted", None),  # a label created by script: Mail leaves its source empty
+    (16, f"imap://{GMAIL}/%5BGmail%5D/Drafts", None),
     (20, f"imap://{ARUBA}/INBOX", None),  # a server that keeps every folder inside the inbox
     (21, f"imap://{ARUBA}/INBOX/Trash", None),
     (22, f"imap://{ARUBA}/INBOX/Sent", None),
@@ -59,6 +60,8 @@ MESSAGES = [
     (208, 10, [11, 15], "Labelled by script", 11),
     (301, 20, [], "Aruba inbox", 12),
     (302, 21, [], "Aruba trashed", 13),
+    (401, 16, [], "Gmail draft", 14),  # a Gmail draft: one row in Drafts ...
+    (402, 10, [], "Gmail draft", 14),  # ... and an unlabelled copy in All Mail with the same gid (set below)
 ]
 
 
@@ -78,6 +81,7 @@ def index(tmp_path):
         db.executemany("insert into labels values (?, ?)", [(row, lab) for lab in labels])
         db.execute("insert into recipients values (null, ?, 2, 0, 0)", (row,))
     db.execute("insert into attachments values (null, 103, 'order.pdf')")
+    db.execute("update messages set global_message_id = 4010 where ROWID in (401, 402)")
     db.commit()
     db.close()
     return IndexReader(path)
@@ -90,7 +94,7 @@ def backend(index, monkeypatch, tmp_path):
         {"name": "Gmail", "id": GMAIL, "type": "imap", "enabled": True, "addresses": ["me@example.net"]},
         {"name": "Aruba", "id": ARUBA, "type": "imap", "enabled": True, "addresses": ["me@example.org"]},
     ]
-    trees = {"Work": ["INBOX", "HR", "Clients", "Clients/ACME", "Empty"], "Gmail": ["INBOX"],
+    trees = {"Work": ["INBOX", "HR", "Clients", "Clients/ACME", "Empty"], "Gmail": ["INBOX"],  # noqa: E501
              "Aruba": ["INBOX", "Trash", "Sent", "mailgate-test"]}
 
     def fake_script(name, *args, **kw):
@@ -113,7 +117,7 @@ def test_accounts_and_gmail_detection(backend):
     assert kinds == {"Work": "imap", "Gmail": "gmail", "Aruba": "imap"}
     boxes = {m.path: m.all_mail for m in backend.mailboxes("Gmail")}
     assert boxes == {"INBOX": False, "Medical": False, "[Gmail]/All Mail": True, "[Gmail]/Important": False,
-                     "[Gmail]/Spam": False, "Scripted": False}
+                     "[Gmail]/Spam": False, "Scripted": False, "[Gmail]/Drafts": False}
 
 
 def test_membership_uses_gmail_labels(backend):
@@ -178,8 +182,8 @@ def test_gate_over_the_real_backend(backend):
     })
     gate = Gate(policy, backend)
     assert subjects(v.summary for v in gate.search()) == [
-        "ACME order", "Archived important", "Important invoice", "Labelled by script", "Newsletter", "Old receipt",
-        "Re: Invoice 12", "Spam offer",
+        "ACME order", "Archived important", "Gmail draft", "Gmail draft", "Important invoice", "Labelled by script",
+        "Newsletter", "Old receipt", "Re: Invoice 12", "Spam offer",
     ]
     with pytest.raises(Refused):
         gate.resolve(make_handle(backend.summary(202)))
@@ -258,3 +262,11 @@ def test_server_prefix_is_replaced_by_the_names_mail_shows(backend):
     assert subjects(backend.search(query)) == ["Aruba inbox"]
     query = Query(scope={"Aruba": frozenset({"INBOX", "Trash"})}, mailbox=("Aruba", "Trash"), limit=50)
     assert subjects(backend.search(query)) == ["Aruba trashed"]
+
+
+def test_gmail_draft_copy_in_all_mail_follows_drafts(backend):
+    assert backend.summary(402).mailboxes == ("[Gmail]/Drafts",)
+    hidden_drafts = Query(scope={"Gmail": frozenset({"INBOX", "[Gmail]/All Mail"})}, limit=50)
+    assert "Gmail draft" not in subjects(backend.search(hidden_drafts))
+    shown = Query(scope={"Gmail": frozenset({"INBOX", "[Gmail]/All Mail", "[Gmail]/Drafts"})}, limit=50)
+    assert subjects(backend.search(shown)).count("Gmail draft") == 2

@@ -37,7 +37,7 @@ def test_cap_says_it_cut():
     assert cap("short", 10) == "short"
 
 
-def test_parse_prefers_plain_text_and_lists_attachments():
+def test_parse_prefers_what_mail_shows_and_lists_attachments():
     raw = (
         b"From: a@example.com\r\nTo: b@example.com, c@example.com\r\nCc: d@example.com\r\nSubject: s\r\n"
         b"MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=X\r\n\r\n"
@@ -48,7 +48,7 @@ def test_parse_prefers_plain_text_and_lists_attachments():
         b"Content-Transfer-Encoding: base64\r\n\r\nJVBERi0=\r\n--X--\r\n"
     )
     parsed = parse_rfc822(raw)
-    assert parsed.text == "Plain version"
+    assert parsed.text == "HTML version"
     assert parsed.to == ("b@example.com", "c@example.com") and parsed.cc == ("d@example.com",)
     assert [(a.name, a.mime_type, a.size) for a in parsed.attachments] == [("bill.pdf", "application/pdf", 5)]
 
@@ -65,3 +65,37 @@ def test_empty_text_part_falls_back_to_html():
         b"--Y\r\nContent-Type: text/html\r\n\r\n<div>Draft words</div>\r\n--Y--\r\n"
     )
     assert parse_rfc822(raw).text == "Draft words"
+
+
+HIDDEN_CASES = {
+    "self-closing hidden div": '<div style="display:none"/>INJECT</div>shown',
+    "end tag inside a cell": '<div style="display:none"><table><tr><td></div>INJECT</td></tr></table></div>shown',
+    "class rule": '<style>.h{display:none}</style><span class="h">INJECT</span>shown',
+    "id rule": '<style>#x {visibility:hidden}</style><p id="x">INJECT</p>shown',
+    "comment in css": '<span style="display:/**/none">INJECT</span>shown',
+    "css escape": '<span style="display:\\6e one">INJECT</span>shown',
+    "tiny font": '<span style="font-size:0.5px">INJECT</span>shown',
+    "one pixel font": '<span style="font-size:1px">INJECT</span>shown',
+    "transparent": '<span style="color:transparent">INJECT</span>shown',
+    "off screen": '<div style="position:absolute;left:-9999px">INJECT</div>shown',
+    "outlook hide": '<span style="mso-hide:all">INJECT</span>shown',
+    "scaled to zero": '<span style="transform:scale(0)">INJECT</span>shown',
+    "zero width box": '<div style="width:0;overflow:hidden">INJECT</div>shown',
+    "aria hidden": '<span aria-hidden="true">INJECT</span>shown',
+    "invisible opacity": '<span style="opacity:0.01">INJECT</span>shown',
+}
+
+
+@pytest.mark.parametrize("name", sorted(HIDDEN_CASES))
+def test_hidden_text_is_dropped(name):
+    out = html_to_text(HIDDEN_CASES[name])
+    assert "INJECT" not in out and "shown" in out
+
+
+def test_small_but_readable_text_is_kept():
+    assert html_to_text('<span style="font-size:9px">small print</span>') == "small print"
+
+
+@pytest.mark.parametrize("ch", ["\U000e0041", "\u180e", "\u3164", "\ufe0f", "\U000e0100", "\u061c", "\u034f"])
+def test_invisible_characters_are_removed(ch):
+    assert tidy(f"Hi{ch}there") == "Hithere"
