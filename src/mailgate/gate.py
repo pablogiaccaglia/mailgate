@@ -167,11 +167,14 @@ class Gate:
         """The message a handle names, if the profile may do ``capability`` on it."""
         row, gid = parse_handle(handle)
         summary = self.backend.summary(row)
-        if summary is not None and summary.gid != gid:
-            summary = None
-        seen = self.check(summary)
-        if seen is None:
+        if summary is not None and summary.gid == gid:
+            seen = self.check(summary)
+        elif summary is None:
+            # The row is gone (a move can give a message a new row): look for the same message by gid. A row that
+            # exists but is hidden, or whose gid does not match, is never followed.
             seen = self._follow(gid)
+        else:
+            seen = None
         if seen is None:
             raise Refused(NOT_VISIBLE)
         if capability not in seen.capabilities:

@@ -56,12 +56,12 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 1.1 | Policy schema, loader and evaluator, fail closed; decisions stored as fixture vectors in `tests/vectors/` | todo | |
 | 1.2 | Gate and message handles | done | `src/mailgate/gate.py`: visible accounts (pinned identifiers), mailboxes, scoped search with paging, handles `m1-<row>-<gid>` re-checked on every use and followed by gid when the row changes, threads; a hidden and a missing message get the same refusal. Weakening the every-mailbox rule makes 4 tests fail |
 | 1.3 | Backend interface and the in-memory fake | done | `src/mailgate/backend.py`, `tests/fake_mail.py`; 90 tests pass |
-| 1.4 | Script backend: accounts and mailboxes | todo | |
-| 1.5 | Search and listing inside the scope, with paging | todo | |
-| 1.6 | Message read and the sanitiser | todo | |
-| 1.7 | Threads and attachment listing | todo | |
+| 1.4 | Script backend: accounts and mailboxes | done | `src/mailgate/applemail.py`, `index.py`, `scripts.py`, `scripts/accounts.js`: accounts by script, mailboxes from the index, Gmail detected by its All Mail row |
+| 1.5 | Search and listing inside the scope, with paging | done | Scope SQL enforces the every-mailbox rule on Gmail labels; live: newest 50 across two accounts 0.007 s, text search 1.35 s |
+| 1.6 | Message read and the sanitiser | done | Bodies from `.emlx` (live: 0.005 s), script fallback `scripts/message.js`; `sanitize.py` with 15 HTML cases |
+| 1.7 | Threads and attachment listing | done | Threads by conversation id (live 0.45 s); attachments from the message file |
 | 1.8 | MCP server: registration by policy, `mail_policy`, audit log | todo | |
-| 1.9 | Live read checks with a policy that exposes two accounts; every other account must be invisible through every tool | todo | |
+| 1.9 | Live read checks with a policy that exposes two accounts; every other account must be invisible through every tool | done | `tests/test_live_read.py` (marker `live`), 7 pass. The first run found two defects, both fixed with unit tests: "only INBOX" exposed `INBOX/Trash` on a server that keeps folders under INBOX (INBOX now covers only itself), and a handle to a hidden row was followed by gid to a visible copy of the same message in another account (now only a missing row is followed) |
 | 1.10 | Register in Claude Code as `mailgate` beside the old plugin; a fresh session sees only the allowed tools | todo | |
 
 ### Phase 2: flags, organising, drafts, attachments (test account only)

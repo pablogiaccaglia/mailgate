@@ -95,8 +95,10 @@ does not change when an account is renamed. When an account named in the policy 
 identifier differs from `uuid`, the account is treated as unknown.
 
 Inside a profile, `mailboxes` says which mailboxes of the account are visible: `all_except` a list, or `only` a
-list. Names are mailbox paths as Mail shows them, with `/` between levels (`Clients/ACME`). `INBOX` names the
-inbox whatever its localised name. `overrides` gives a mailbox its own capability set, which replaces the
+list. Names are mailbox paths as Mail shows them, with `/` between levels (`Clients/ACME`), and a name covers
+the mailboxes below it. `INBOX` names the inbox whatever its letter case, and covers only the inbox: some IMAP
+servers keep every folder under it (`INBOX/Sent`, `INBOX/Trash`), so a child of the inbox is listed by its full
+path. `overrides` gives a mailbox its own capability set, which replaces the
 account's set for messages in that mailbox and must stay within `max`.
 
 **Failing closed.** If the file is missing, unreadable, has an unknown key, an unknown capability, a profile
@@ -165,7 +167,8 @@ The gate re-resolves a handle on every use: it reads the row, checks that its `g
 message's mailboxes and checks the scope again. A handle the agent made up or edited either does not resolve or
 resolves to a message the scope check judges like any other, so forging gains nothing. When a row no longer
 exists, the gate looks for a row with the same `gid` in the same account and uses it if exactly one is visible;
-this covers a move that gave the message a new row.
+this covers a move that gave the message a new row. A row that exists but is hidden is never followed to a
+visible copy, even though the same message can sit in two accounts with the same `gid`.
 
 ## Reading Mail
 

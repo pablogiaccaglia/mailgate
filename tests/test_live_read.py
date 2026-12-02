@@ -1,0 +1,99 @@
+"""Read checks against the real Apple Mail on this Mac (opt-in: ``uv run pytest -m live``).
+
+Set ``MAILGATE_LIVE_ACCOUNTS`` to two account names, comma-separated. The policy exposes the inbox of the first
+and every mailbox of the second; every other account must stay invisible through every call. The tests print
+counts and timings only, never subjects or addresses.
+"""
+
+import os
+import time
+
+import pytest
+
+from mailgate.applemail import AppleMail
+from mailgate.gate import Gate, Refused, make_handle
+from mailgate.policy import parse_policy
+
+pytestmark = pytest.mark.live
+
+
+@pytest.fixture(scope="module")
+def setup():
+    names = [n.strip() for n in os.environ.get("MAILGATE_LIVE_ACCOUNTS", "").split(",") if n.strip()]
+    if len(names) != 2:
+        pytest.skip("set MAILGATE_LIVE_ACCOUNTS to two Mail account names")
+    first, second = names
+    policy = parse_policy({
+        "version": 1,
+        "accounts": {first: {"max": ["read"]}, second: {"max": ["read"]}},
+        "default_profile": "live",
+        "profiles": {"live": {"accounts": {
+            first: {"capabilities": ["read"], "mailboxes": {"mode": "only", "names": ["INBOX"]}},
+            second: {"capabilities": ["read"]},
+        }}},
+    })
+    backend = AppleMail()
+    return Gate(policy, backend), backend, first, second
+
+
+def timed(label, fn):
+    start = time.monotonic()
+    out = fn()
+    print(f"{label}: {time.monotonic() - start:.3f} s")
+    return out
+
+
+def test_only_the_two_accounts_are_visible(setup):
+    gate, backend, first, second = setup
+    assert sorted(a.name for a in gate.accounts()) == sorted([first, second])
+    assert len(backend.accounts()) > 2, "the check needs at least one other account in Mail"
+
+
+def test_first_account_shows_only_its_inbox(setup):
+    gate, _, first, _ = setup
+    assert [mb.path.upper() for mb, _ in gate.mailboxes(first)] == ["INBOX"]
+
+
+def test_search_without_account_stays_in_scope(setup):
+    gate, _, first, second = setup
+    found = timed("search, no account, 50 newest", lambda: gate.search(page_size=50))
+    assert found
+    for v in found:
+        assert v.summary.account in (first, second)
+        if v.summary.account == first:
+            assert [m.upper() for m in v.summary.mailboxes] == ["INBOX"]
+
+
+def test_text_search_stays_in_scope(setup):
+    gate, _, first, second = setup
+    found = timed("text search 'the', 100", lambda: gate.search(text="the", page_size=100))
+    assert all(v.summary.account in (first, second) for v in found)
+
+
+def test_messages_of_other_accounts_are_refused(setup):
+    gate, backend, first, second = setup
+    others = [a.name for a in backend.accounts() if a.name not in (first, second)]
+    query_scope = {name: frozenset(mb.path for mb in backend.mailboxes(name)) for name in others}
+    from mailgate.backend import Query
+
+    hidden = backend.search(Query(scope=query_scope, limit=20))
+    assert hidden, "no message found in the other accounts to try"
+    for s in hidden:
+        with pytest.raises(Refused):
+            gate.resolve(make_handle(s))
+
+
+def test_reading_a_message(setup):
+    gate, _, first, _ = setup
+    newest = gate.search(account=first, page_size=1)[0]
+    seen, msg = timed("read newest message of first account", lambda: gate.message(newest.handle, 2000))
+    assert seen.summary.row == newest.summary.row
+    assert isinstance(msg.text, str)
+    print(f"body chars: {len(msg.text)}, to: {len(msg.to)}, attachments: {len(msg.attachments)}")
+
+
+def test_thread(setup):
+    gate, _, _, second = setup
+    newest = gate.search(account=second, page_size=1)[0]
+    thread = timed("thread of newest message of second account", lambda: gate.thread(newest.handle))
+    assert any(v.summary.row == newest.summary.row for v in thread)

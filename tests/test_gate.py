@@ -223,3 +223,11 @@ def test_accounts_and_mailboxes_are_cached_briefly(mail):
     now[0] = 11.0
     g.search()
     assert mail.calls.count("accounts") == 2
+
+
+def test_hidden_row_is_not_followed_to_a_visible_copy(mail):
+    shared = 4242
+    hidden = mail.add_message("Personal", ("INBOX",), subject="Sent to both", gid=shared)
+    mail.add_message("Work", ("INBOX",), subject="Sent to both", gid=shared)
+    with pytest.raises(Refused, match="no visible message"):
+        gate(mail).resolve(make_handle(mail.summary(hidden)))

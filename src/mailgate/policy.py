@@ -173,8 +173,14 @@ def _normal(path: str) -> str:
 
 
 def _covers(name: str, path: str) -> bool:
-    """True when the mailbox ``name`` is ``path`` or one of its parents."""
+    """True when the mailbox ``name`` is ``path`` or one of its parents.
+
+    INBOX is the exception: it covers only the inbox. Some IMAP servers keep every folder under it
+    (``INBOX/Sent``, ``INBOX/Trash``), so letting INBOX cover its children would expose the whole account.
+    """
     name, path = _normal(name), _normal(path)
+    if name == INBOX:
+        return path == INBOX
     return path == name or path.startswith(name + "/")
 
 
