@@ -8,11 +8,12 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 
 ## Where things stand (2 Dec 2026)
 
-The project started on 2 Dec 2026. The audit of the existing tools and the online research are done and their
-findings are recorded below. The repository skeleton exists. Phase 0 has settled the read path and the script
-language: listing and search read Mail's index database, single messages and every change go through
-JavaScript for Automation scripts addressed by message id. Whether a message keeps its id when moved is still
-open, because the test account cannot send mail at the moment (step 0.3).
+Phase 1 is done: mailgate reads Apple Mail within a policy, as an MCP server that Claude Code can use. The seven
+read tools (accounts, mailboxes, search, get, thread, attachments, policy) work on the real Mail of the development
+Mac: listing and search come from Mail's index in milliseconds, bodies from Mail's message files. Live checks with
+two accounts exposed confirm that the other four accounts stay invisible through every tool; they found two scope
+defects, both fixed. A fresh Claude Code session sees only the granted tools. Phase 2 (flags, moves, mailboxes,
+drafts, attachments, on the test account only) is next.
 
 ## Decisions
 
@@ -62,7 +63,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 1.7 | Threads and attachment listing | done | Threads by conversation id (live 0.45 s); attachments from the message file |
 | 1.8 | MCP server: registration by policy, `mail_policy`, audit log | done | `src/mailgate/server.py`, command `mailgate-mcp --profile --policy`; 13 server tests: only granted tools registered, unusable policy or unknown profile leaves only `mail_policy`, narrowing applies without restart, refusals reach the agent and the audit log, the log holds no subject, address or body |
 | 1.9 | Live read checks with a policy that exposes two accounts; every other account must be invisible through every tool | done | `tests/test_live_read.py` (marker `live`), 7 pass. The first run found two defects, both fixed with unit tests: "only INBOX" exposed `INBOX/Trash` on a server that keeps folders under INBOX (INBOX now covers only itself), and a handle to a hidden row was followed by gid to a visible copy of the same message in another account (now only a missing row is followed) |
-| 1.10 | Register in Claude Code as `mailgate` beside the old plugin; a fresh session sees only the allowed tools | todo | |
+| 1.10 | Register in Claude Code as `mailgate` beside the old plugin; a fresh session sees only the allowed tools | done | Registered with `claude mcp add --scope local` for the mailgate folder only, read-only policy in `~/.config/mailgate/policy.json` (two accounts). A `claude -p` session listed exactly the seven read tools, reported the policy correctly, and got the refusal when it searched an account outside the policy |
 
 ### Phase 2: flags, organising, drafts, attachments (test account only)
 
