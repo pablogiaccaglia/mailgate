@@ -8,10 +8,10 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 
 ## Where things stand (2 Dec 2026)
 
-Phases 1 and 2 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
+Phases 1 and 2 are done, and phase 3 is written and unit-tested. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
 moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
-is checked on the real Mail of the development Mac, changes only on the test account. Phase 3 (sending with a
-confirmation dialog, and moving to Trash) is next; its first step folds in the dialog test of step 0.4.
+is checked on the real Mail of the development Mac, changes only on the test account. Phase 3's live check (sending with a
+confirmation dialog, moving to Trash) waits for Pablo to click the dialogs; it folds in the dialog test of step 0.4.
 
 ## Decisions
 
@@ -79,10 +79,10 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 3.1 | Confirmation dialog and the three send modes | todo | |
-| 3.2 | Recipient patterns and the hourly cap | todo | |
-| 3.3 | `mail_send` and `mail_trash`, with forced interaction in Claude Code | todo | |
-| 3.4 | Live checks: sends only to the test address; a message carrying instructions must not lead to a send without the dialog | todo | |
+| 3.1 | Confirmation dialog and the three send modes | doing | `confirm.py`, `scripts/confirm.applescript` (Mail shows it in front; only Send counts; Cancel or 120 s refuse); modes in `actions.py`; unit-tested with a stand-in for the dialog. Live dialog check needs Pablo's clicks |
+| 3.2 | Recipient patterns and the hourly cap | done | Allow-list asks for any recipient outside it; cap counted from the journal; unit tests |
+| 3.3 | `mail_send` and `mail_trash`, with forced interaction in Claude Code | done | Send rebuilds the message from the draft, then trashes the draft and reports the sent copy's From; trash asks once per call; both tools carry `anthropic/requiresUserInteraction`; 205 tests pass |
+| 3.4 | Live checks: sends only to the test address; a message carrying instructions must not lead to a send without the dialog | blocked | Pablo clicks the dialogs (Cancel once, Send once, Move to Trash once) |
 
 ### Phase 4: setup for people and the three clients
 
