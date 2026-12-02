@@ -65,6 +65,7 @@ class Message:
     cc: tuple[str, ...]
     text: str
     attachments: tuple[Attachment, ...] = ()
+    bcc: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -129,3 +130,9 @@ class Backend(Protocol):
     def attachment_bytes(self, row: int, name: str) -> bytes | None: ...
 
     def save_attachment_by_script(self, account: str, row: int, name: str, dest: str) -> None: ...
+
+    def send_message(
+        self, account: str, sender: str, subject: str, body: str, to: list[str], cc: list[str], bcc: list[str]
+    ) -> None: ...
+
+    def trash(self, account: str, row: int) -> None: ...

@@ -156,3 +156,24 @@ def test_breaking_the_policy_while_running_refuses_every_tool(tmp_path, mail, st
     path.write_text("{ broken")
     with pytest.raises(ToolError, match="not usable"):
         call(mcp, "mail_search", {})
+
+
+def test_send_and_trash_force_a_prompt_in_claude_code(tmp_path, mail, state):
+    policy = copy.deepcopy(POLICY)
+    policy["accounts"]["Work"]["max"] += ["send", "trash"]
+    policy["profiles"]["assistant"]["accounts"]["Work"]["capabilities"] += ["send", "trash"]
+    policy["profiles"]["assistant"]["send"] = {"mode": "confirm"}
+    mcp, _, _ = start(tmp_path, mail, policy=policy)
+    tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
+    for name in ("mail_send", "mail_trash"):
+        assert tools[name].meta == {"anthropic/requiresUserInteraction": True}
+        assert tools[name].annotations.destructive_hint is True
+    assert tools["mail_search"].meta is None
+
+
+def test_draft_only_profile_has_no_send_tool(tmp_path, mail, state):
+    policy = copy.deepcopy(POLICY)
+    policy["accounts"]["Work"]["max"] += ["send"]
+    policy["profiles"]["assistant"]["accounts"]["Work"]["capabilities"] += ["send"]
+    mcp, _, _ = start(tmp_path, mail, policy=policy)
+    assert "mail_send" not in tool_names(mcp)

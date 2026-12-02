@@ -103,6 +103,7 @@ class Parsed:
     cc: tuple[str, ...]
     text: str
     attachments: tuple[Attachment, ...]
+    bcc: tuple[str, ...] = ()
 
 
 def parse_rfc822(raw: bytes) -> Parsed:
@@ -131,7 +132,7 @@ def parse_rfc822(raw: bytes) -> Parsed:
         attachments.append(
             Attachment(tidy(part.get_filename() or "unnamed"), part.get_content_type(), len(payload) if payload else 0)
         )
-    return Parsed(to, cc, text, tuple(attachments))
+    return Parsed(to, cc, text, tuple(attachments), _addresses(msg, "bcc"))
 
 
 def _addresses(msg: EmailMessage, header: str) -> tuple[str, ...]:

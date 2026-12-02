@@ -321,6 +321,31 @@ def build_server(runtime: Runtime) -> MCPServer:
     def mail_save_attachment(handle: str, name: str) -> dict:
         return Actions(runtime.gate()).save_attachment(handle, name)
 
+    forced = {"anthropic/requiresUserInteraction": True}
+
+    @tool(
+        "mail_send",
+        "send",
+        "Send a draft (a handle from mail_draft, mail_draft_reply, mail_draft_forward or mail_drafts). Depending on"
+        " the owner's policy the person confirms in a dialog first; the answer says whether it was sent and from"
+        " which address. The draft goes to Trash after sending.",
+        ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
+        meta=forced,
+    )
+    def mail_send(draft: str) -> dict:
+        return Actions(runtime.gate()).send(draft)
+
+    @tool(
+        "mail_trash",
+        "trash",
+        "Move messages to their account's Trash. The person confirms in a dialog first. On Gmail this removes the"
+        " message from every label.",
+        ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
+        meta=forced,
+    )
+    def mail_trash(handles: list[str]) -> list[dict]:
+        return Actions(runtime.gate()).trash(handles)
+
     @tool("mail_drafts", "draft", "List the drafts of an account that you may see, newest first." + UNTRUSTED_NOTE)
     def mail_drafts(account: str, page: int = 1) -> list[dict]:
         return [summary_dict(v) for v in Actions(runtime.gate()).drafts(account, page)]

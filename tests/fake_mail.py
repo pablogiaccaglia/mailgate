@@ -185,6 +185,21 @@ class FakeMail:
     def attachment_bytes(self, row: int, name: str):
         return self.attachment_data.get((row, name))
 
+    sent: list = field(default_factory=list)
+
+    def send_message(self, account, sender, subject, body, to, cc, bcc) -> None:
+        self.calls.append(f"send:{account}")
+        self.sent.append({"account": account, "sender": sender, "subject": subject, "body": body, "to": to,
+                          "cc": cc, "bcc": bcc})
+        row = self.add_message(account, ("Sent Messages",), subject=subject, sender=sender, text=body, read=True,
+                               to=tuple(to))
+        self.messages_[row].cc = tuple(cc)
+
+    def trash(self, account: str, row: int) -> None:
+        self.calls.append(f"trash:{row}")
+        m = self.messages_[row]
+        m.summary = replace(m.summary, mailboxes=("Trash",))
+
     def save_attachment_by_script(self, account, row, name, dest) -> None:
         self.calls.append(f"save_by_script:{row}:{name}")
         with open(dest, "wb") as fh:

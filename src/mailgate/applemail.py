@@ -217,7 +217,8 @@ class AppleMail:
         if file is not None:
             parsed = parse_rfc822(read_emlx(file.read_bytes()))
             attachments = parsed.attachments or attachments_from_names(self.index.attachment_names(row))
-            return Message(summary, to or parsed.to, cc or parsed.cc, cap(parsed.text, max_chars), attachments)
+            return Message(summary, to or parsed.to, cc or parsed.cc, cap(parsed.text, max_chars), attachments,
+                           parsed.bcc)
         result = run_script("message.js", summary.account, box.path, str(row))
         text = tidy(result.get("content") or "")
         return Message(
@@ -268,6 +269,17 @@ class AppleMail:
     def save_attachment_by_script(self, account: str, row: int, name: str, dest: str) -> None:
         run_script("save_attachment.applescript", account, self.script_mailbox(row), str(row), name, dest,
                    timeout=60)
+
+    def send_message(
+        self, account: str, sender: str, subject: str, body: str, to: list[str], cc: list[str], bcc: list[str]
+    ) -> None:
+        result = run_script("send.applescript", sender, subject, body, "\n".join(to), "\n".join(cc), "\n".join(bcc),
+                            timeout=60, writes_account=account)
+        if result.get("sent") is not True:
+            raise MailError("Mail did not accept the message for sending")
+
+    def trash(self, account: str, row: int) -> None:
+        run_script("trash.js", account, self.script_mailbox(row), str(row), writes_account=account)
 
     def message_file(self, box: MailboxRow, row: int) -> Path | None:
         """Mail's file for a message: ``<account>/<a.mbox/b.mbox>/<store>/Data/<digits>/Messages/<row>.emlx``."""

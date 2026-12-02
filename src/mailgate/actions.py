@@ -16,10 +16,11 @@ import re
 import time
 import unicodedata
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import journal
-from .backend import Summary
+from . import confirm, journal
+from .backend import MailError, Summary
 from .gate import Gate, Refused, Visible, make_handle
 
 ADDRESS = re.compile(r"^[^@\s<>,;\"]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
@@ -47,11 +48,13 @@ class Actions:
     WAIT_SECONDS = 30.0
     POLL_SECONDS = 0.5
 
-    def __init__(self, gate: Gate, sleep: Callable[[float], None] = time.sleep, clock=time.monotonic):
+    def __init__(self, gate: Gate, sleep: Callable[[float], None] = time.sleep, clock=time.monotonic,
+                 ask: Callable[[str, str, str], str] = confirm.ask):
         self.gate = gate
         self.backend = gate.backend
         self._sleep = sleep
         self._clock = clock
+        self._ask = ask
 
     def _wait(self, row: int, done: Callable[[Summary | None], bool]) -> Summary | None:
         deadline = self._clock() + self.WAIT_SECONDS
@@ -282,6 +285,118 @@ class Actions:
         if not saved:
             raise Refused("Mail did not save the attachment (it may not be downloaded yet)")
         return {"saved_to": str(dest), "size": dest.stat().st_size}
+
+    # sending ----------------------------------------------------------------------------------------------------
+    def _sends_in_last_hour(self) -> int:
+        since = datetime.now().astimezone() - timedelta(hours=1)
+        count = 0
+        for change in journal.changes():
+            if change.get("action") != "send" or change.get("outcome") != "sent":
+                continue
+            try:
+                when = datetime.fromisoformat(change["time_utc"])
+            except (KeyError, ValueError):
+                continue
+            if when >= since:
+                count += 1
+        return count
+
+    def send(self, draft_handle: str) -> dict:
+        rules = self.gate.profile.send
+        if rules.mode == "draft_only":
+            raise Refused("sending is off under the active policy; the person sends drafts from Mail")
+        seen = self.gate.resolve(draft_handle, "send")
+        s = seen.summary
+        if not s.is_draft:
+            raise Refused("mail_send sends a draft; write one with mail_draft, mail_draft_reply or mail_draft_forward")
+        msg = self.backend.message(s.row, 200_000)
+        if "[cut by mailgate:" in msg.text:
+            raise Refused("the draft is too long to send through mailgate; send it from Mail")
+        to = [_bare(a) for a in msg.to]
+        cc = [_bare(a) for a in msg.cc]
+        bcc = [_bare(a) for a in msg.bcc]
+        recipients = to + cc + bcc
+        if not recipients:
+            raise Refused("the draft has no recipients")
+        _addresses(recipients, "recipients")
+        acct = self._draft_account(s.account)
+        sender = acct.addresses[0]
+        limit = self.gate.policy.limits["sends_per_hour"]
+        if self._sends_in_last_hour() >= limit:
+            raise Refused(f"the policy allows {limit} sends per hour, and that many were sent in the last hour")
+        outside = [r for r in recipients if not rules.recipient_allowed(r)]
+        if rules.mode == "confirm" or outside:
+            lines = [f"From: {sender}", f"To: {', '.join(to) or '-'}"]
+            if cc:
+                lines.append(f"Cc: {', '.join(cc)}")
+            if bcc:
+                lines.append(f"Bcc: {', '.join(bcc)}")
+            lines += [f"Subject: {s.subject}", "", msg.text[:600] + ("…" if len(msg.text) > 600 else "")]
+            if outside and rules.mode == "allowlist":
+                lines.insert(0, f"Not on your list of recipients: {', '.join(outside)}\n")
+            choice = self._ask("An AI agent wants to send this email", "\n".join(lines), "Send")
+            if choice != "confirm":
+                journal.after(journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
+                                             recipients=len(recipients)), f"not_confirmed:{choice}")
+                raise Refused("the person did not confirm the send" + (" in time" if choice == "timeout" else "")
+                              + "; the draft is still in Drafts")
+        newest = self.backend.newest_row()
+        change = journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
+                                recipients=len(recipients), asked=rules.mode == "confirm" or bool(outside))
+        self.backend.send_message(s.account, sender, s.subject, msg.text, to, cc, bcc)
+        journal.after(change, "sent")
+        note = None
+        try:
+            self.backend.trash(s.account, s.row)
+        except MailError:
+            note = "sent, but the draft could not be moved to Trash; delete it in Mail"
+        actual = self._sent_from(s.account, s.subject, newest)
+        warning = None
+        if actual is not None and actual.lower() != sender.lower():
+            warning = f"Mail sent it from {actual}, not from {sender}; check the account's outgoing server in Mail"
+            journal.after(change, "sent_from_other_address", None, sender=actual)
+        self.gate.forget()
+        return {"outcome": "sent", "from": actual or sender, "recipients": len(recipients), "note": note,
+                "warning": warning}
+
+    def _sent_from(self, account: str, subject: str, newer_than: int) -> str | None:
+        """The sender address of the sent copy, read from the index (None when it does not show in time)."""
+        from .backend import Query
+
+        deadline = self._clock() + self.WAIT_SECONDS
+        scope = {account: frozenset(mb.path for mb in self.backend.mailboxes(account))}
+        while True:
+            for summary in self.backend.search(Query(scope=scope, subject=subject, drafts=False, limit=10)):
+                if summary.row > newer_than and summary.subject.strip() == subject.strip():
+                    return summary.sender_address
+            if self._clock() >= deadline:
+                return None
+            self._sleep(self.POLL_SECONDS)
+
+    # trash ------------------------------------------------------------------------------------------------------
+    def trash(self, handles: list[str]) -> list[dict]:
+        targets = self._resolve_all(handles, "trash")
+        listing = "\n".join(f"- {v.summary.account}: {v.summary.subject[:80]} ({v.summary.sender_address})"
+                             for v in targets[:15])
+        more = f"\n… and {len(targets) - 15} more" if len(targets) > 15 else ""
+        choice = self._ask(f"An AI agent wants to move {len(targets)} message(s) to Trash", listing + more,
+                           "Move to Trash")
+        if choice != "confirm":
+            raise Refused("the person did not confirm moving these messages to Trash; nothing changed")
+        results = []
+        for seen in targets:
+            s = seen.summary
+            change = journal.before("trash", self.gate.profile.name, state(s), account=s.account, row=s.row,
+                                    gid=s.gid)
+            self.backend.trash(s.account, s.row)
+            before = set(s.mailboxes)
+            after = self._wait(s.row, lambda x, before=before: x is None or set(x.mailboxes) != before)
+            moved = after is None or set(after.mailboxes) != before
+            journal.after(change, "trashed" if moved else "not_seen", state(after))
+            results.append({"handle": seen.handle,
+                            "outcome": "moved to Trash" if moved else "Mail has not shown the change yet"})
+        self.gate.forget()
+        return results
 
     def drafts(self, account: str, page: int = 1) -> list[Visible]:
         self._draft_account(account)

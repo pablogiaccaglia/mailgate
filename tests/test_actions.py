@@ -271,3 +271,130 @@ def test_save_attachment_needs_an_existing_name(mail, tmp_path):
     with_attachment(mail)
     with pytest.raises(Refused, match="no attachment named"):
         actions(mail, save_policy(tmp_path)).save_attachment(h(mail, "inbox"), "other.pdf")
+
+
+# sending ------------------------------------------------------------------------------------------------------
+def send_policy(mode="confirm", recipients=None, caps=("read", "draft", "send", "trash"), sends_per_hour=10):
+    policy = copy.deepcopy(POLICY)
+    policy["accounts"]["Work"]["max"] += ["send", "trash"]
+    policy["profiles"]["assistant"]["accounts"]["Work"]["capabilities"] = list(caps)
+    send = {"mode": mode}
+    if recipients is not None:
+        send["recipients"] = recipients
+    policy["profiles"]["assistant"]["send"] = send
+    policy["limits"] = {**policy["limits"], "sends_per_hour": sends_per_hour}
+    return policy
+
+
+class Asker:
+    def __init__(self, answer="confirm"):
+        self.answer = answer
+        self.asked = []
+
+    def __call__(self, title, text, label):
+        self.asked.append((title, text, label))
+        return self.answer
+
+
+def sender_actions(mail, policy, answer="confirm"):
+    clock = Clock()
+    asker = Asker(answer)
+    acts = Actions(Gate(parse_policy(policy), mail, None, clock=clock), sleep=clock.sleep, clock=clock, ask=asker)
+    return acts, asker
+
+
+def a_draft(acts, to=("bob@example.com",)):
+    return acts.draft("Work", list(to), "Quarterly numbers", "See attached figures.")["handle"]
+
+
+def test_confirm_mode_shows_the_dialog_and_sends(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm"))
+    out = acts.send(a_draft(acts))
+    assert out["outcome"] == "sent" and out["from"] == "me@example.com" and out["warning"] is None
+    title, text, label = asker.asked[0]
+    assert "To: bob@example.com" in text and "Subject: Quarterly numbers" in text and label == "Send"
+    assert mail.sent[0]["to"] == ["bob@example.com"] and "trash:" in " ".join(mail.calls)
+
+
+@pytest.mark.parametrize("answer", ["cancel", "timeout"])
+def test_no_confirmation_means_no_send(mail, answer):
+    acts, _ = sender_actions(mail, send_policy("confirm"), answer=answer)
+    with pytest.raises(Refused, match="did not confirm"):
+        acts.send(a_draft(acts))
+    assert mail.sent == []
+    assert journal.changes()[0]["outcome"] == f"not_confirmed:{answer}"
+
+
+def test_allowlist_sends_known_recipients_without_asking(mail):
+    acts, asker = sender_actions(mail, send_policy("allowlist", ["*@example.com"]))
+    acts.send(a_draft(acts))
+    assert asker.asked == [] and len(mail.sent) == 1
+
+
+def test_allowlist_asks_for_an_unknown_recipient(mail):
+    acts, asker = sender_actions(mail, send_policy("allowlist", ["bob@example.com"]), answer="cancel")
+    with pytest.raises(Refused, match="did not confirm"):
+        acts.send(a_draft(acts, to=("bob@example.com", "eve@example.org")))
+    assert "Not on your list of recipients: eve@example.org" in asker.asked[0][1]
+    assert mail.sent == []
+
+
+def test_draft_only_refuses_send(mail):
+    acts, _ = sender_actions(mail, send_policy("draft_only"))
+    with pytest.raises(Refused, match="sending is off"):
+        acts.send(a_draft(acts))
+
+
+def test_only_drafts_can_be_sent(mail):
+    acts, _ = sender_actions(mail, send_policy("confirm"))
+    with pytest.raises(Refused, match="sends a draft"):
+        acts.send(h(mail, "inbox"))
+
+
+def test_send_needs_the_send_capability(mail):
+    acts, _ = sender_actions(mail, send_policy("confirm", caps=("read", "draft")))
+    with pytest.raises(Refused, match="may not send"):
+        acts.send(a_draft(acts))
+
+
+def test_hourly_cap(mail):
+    acts, _ = sender_actions(mail, send_policy("allowlist", ["*@example.com"], sends_per_hour=2))
+    acts.send(a_draft(acts))
+    acts.send(a_draft(acts))
+    with pytest.raises(Refused, match="2 sends per hour"):
+        acts.send(a_draft(acts))
+    assert len(mail.sent) == 2
+
+
+def test_a_different_from_address_is_reported(mail):
+    acts, _ = sender_actions(mail, send_policy("allowlist", ["*@example.com"]))
+    real_send = mail.send_message
+
+    def send_from_elsewhere(account, sender, *rest):
+        real_send(account, "other@example.org", *rest)
+
+    mail.send_message = send_from_elsewhere
+    out = acts.send(a_draft(acts))
+    assert out["from"] == "other@example.org" and "not from me@example.com" in out["warning"]
+
+
+# trash --------------------------------------------------------------------------------------------------------
+def test_trash_asks_once_and_moves(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm"))
+    out = acts.trash([h(mail, "inbox")])
+    assert out[0]["outcome"] == "moved to Trash" and len(asker.asked) == 1
+    assert "Invoice 12" in asker.asked[0][1] and asker.asked[0][2] == "Move to Trash"
+
+
+def test_trash_without_confirmation_changes_nothing(mail):
+    acts, _ = sender_actions(mail, send_policy("confirm"), answer="cancel")
+    with pytest.raises(Refused, match="nothing changed"):
+        acts.trash([h(mail, "inbox")])
+    assert not [c for c in mail.calls if c.startswith("trash:")]
+
+
+def test_trash_needs_the_capability(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm", caps=("read", "send")))
+    with pytest.raises(Refused, match="may not move to Trash"):
+        acts.trash([h(mail, "inbox")])
+    assert asker.asked == []
