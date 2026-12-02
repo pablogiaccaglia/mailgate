@@ -14,6 +14,7 @@ from mailgate.policy import parse_policy
 
 WORK = "6F1C2A3B-0000-4000-8000-000000000001"
 GMAIL = "6F1C2A3B-0000-4000-8000-000000000002"
+ARUBA = "6F1C2A3B-0000-4000-8000-000000000003"
 
 SCHEMA = """
 create table mailboxes (ROWID integer primary key, url text, total_count int, unread_count int, source int);
@@ -38,6 +39,9 @@ BOXES = [
     (13, f"imap://{GMAIL}/%5BGmail%5D/Important", 10),
     (14, f"imap://{GMAIL}/%5BGmail%5D/Spam", 10),
     (15, f"imap://{GMAIL}/Scripted", None),  # a label created by script: Mail leaves its source empty
+    (20, f"imap://{ARUBA}/INBOX", None),  # a server that keeps every folder inside the inbox
+    (21, f"imap://{ARUBA}/INBOX/Trash", None),
+    (22, f"imap://{ARUBA}/INBOX/Sent", None),
 ]
 
 # row, mailbox row, labels, subject, days after 1 Nov 2026
@@ -53,6 +57,8 @@ MESSAGES = [
     (206, 10, [13], "Archived important", 9),
     (207, 10, [14], "Spam offer", 10),
     (208, 10, [11, 15], "Labelled by script", 11),
+    (301, 20, [], "Aruba inbox", 12),
+    (302, 21, [], "Aruba trashed", 13),
 ]
 
 
@@ -82,8 +88,10 @@ def backend(index, monkeypatch, tmp_path):
     accounts = [
         {"name": "Work", "id": WORK.lower(), "type": "imap", "enabled": True, "addresses": ["me@example.com"]},
         {"name": "Gmail", "id": GMAIL, "type": "imap", "enabled": True, "addresses": ["me@example.net"]},
+        {"name": "Aruba", "id": ARUBA, "type": "imap", "enabled": True, "addresses": ["me@example.org"]},
     ]
-    trees = {"Work": ["INBOX", "HR", "Clients", "Clients/ACME", "Empty"], "Gmail": ["INBOX"]}
+    trees = {"Work": ["INBOX", "HR", "Clients", "Clients/ACME", "Empty"], "Gmail": ["INBOX"],
+             "Aruba": ["INBOX", "Trash", "Sent", "mailgate-test"]}
 
     def fake_script(name, *args, **kw):
         if name == "accounts.js":
@@ -102,7 +110,7 @@ def subjects(found):
 
 def test_accounts_and_gmail_detection(backend):
     kinds = {a.name: a.kind for a in backend.accounts()}
-    assert kinds == {"Work": "imap", "Gmail": "gmail"}
+    assert kinds == {"Work": "imap", "Gmail": "gmail", "Aruba": "imap"}
     boxes = {m.path: m.all_mail for m in backend.mailboxes("Gmail")}
     assert boxes == {"INBOX": False, "Medical": False, "[Gmail]/All Mail": True, "[Gmail]/Important": False,
                      "[Gmail]/Spam": False, "Scripted": False}
@@ -195,10 +203,13 @@ def test_message_body_falls_back_to_a_script(backend, monkeypatch):
     calls = []
 
     def fake(name, *args, **kw):
+        if name == "mailboxes.js":
+            return ["INBOX", "HR", "Clients", "Clients/ACME"]
         calls.append((name, args))
         return {"content": "Plain body\u200b", "to": [], "cc": []}
 
     monkeypatch.setattr(applemail, "run_script", fake)
+    backend._trees.clear()
     msg = backend.message(103, 1000)
     assert msg.text == "Plain body"
     assert calls == [("message.js", ("Work", "Clients/ACME", "103"))]
@@ -237,3 +248,13 @@ def test_label_to_an_unknown_mailbox_hides_the_message(backend, index):
         "profiles": {"p": {"accounts": {"Gmail": {"capabilities": ["read"]}}}},
     })
     assert Gate(policy, backend).check(summary) is None
+
+
+def test_server_prefix_is_replaced_by_the_names_mail_shows(backend):
+    assert [m.path for m in backend.mailboxes("Aruba")] == ["INBOX", "mailgate-test", "Sent", "Trash"]
+    assert backend.summary(302).mailboxes == ("Trash",)
+    assert backend.script_mailbox(302) == "Trash"
+    query = Query(scope={"Aruba": frozenset({"INBOX"})}, limit=50)
+    assert subjects(backend.search(query)) == ["Aruba inbox"]
+    query = Query(scope={"Aruba": frozenset({"INBOX", "Trash"})}, mailbox=("Aruba", "Trash"), limit=50)
+    assert subjects(backend.search(query)) == ["Aruba trashed"]

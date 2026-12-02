@@ -344,6 +344,14 @@ had the same value), so it identifies a message across mailboxes and accounts. H
   created by `draft.applescript` carry the test account as sender. Phase 3 must check the From of every test send
   before trusting a send path.
 
+### Mailbox names on servers that nest folders in the inbox
+
+Aruba keeps every folder inside the inbox. Mail's index stores those folders as `INBOX/Trash`, `INBOX/Sent`, while
+Mail shows `Trash` and `Sent` and its scripts only know those names. The first live read check's finding ("only
+INBOX" showed `INBOX/TRASH`) came from this. mailgate now detects the prefix per account by comparing the index
+with Mail's own mailbox list and uses Mail's names in the policy, in answers and in scripts; the index names stay
+internal for finding message files.
+
 ### Patterns reused from the author's other tools
 
 - A single gate that every request passes and that fails closed; config that rejects unknown keys; policy

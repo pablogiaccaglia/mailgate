@@ -96,7 +96,8 @@ identifier differs from `uuid`, the account is treated as unknown.
 
 Inside a profile, `mailboxes` says which mailboxes of the account are visible: `all_except` a list, or `only` a
 list. Names are mailbox paths as Mail shows them, with `/` between levels (`Clients/ACME`), and a name covers
-the mailboxes below it. `INBOX` names the inbox whatever its letter case, and covers only the inbox: some IMAP
+the mailboxes below it. Some IMAP servers (Aruba among them) keep every folder inside the inbox, and Mail's index
+records that prefix (`INBOX/Trash`) while Mail shows `Trash`; mailgate uses Mail's names, so the policy says `Trash`. `INBOX` names the inbox whatever its letter case, and covers only the inbox: some IMAP
 servers keep every folder under it (`INBOX/Sent`, `INBOX/Trash`), so a child of the inbox is listed by its full
 path. `overrides` gives a mailbox its own capability set, which replaces the
 account's set for messages in that mailbox and must stay within `max`.

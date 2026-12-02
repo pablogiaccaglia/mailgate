@@ -89,11 +89,34 @@ class AppleMail:
         self._trees[account] = (now, paths)
         return paths
 
+    def _name(self, account: str, index_path: str) -> str:
+        """The name Mail shows for a mailbox the index stores under ``index_path``.
+
+        Some IMAP servers (Aruba among them) keep every folder inside the inbox, and Mail's index records the
+        server's prefix (``INBOX/Trash``) while Mail shows ``Trash``. The policy and the scripts use Mail's names, so
+        the prefix is dropped when Mail's own list has the shorter name, or when the account's other mailboxes show
+        that Mail drops it.
+        """
+        tree = set(self._tree(account))
+        if index_path in tree or not tree:
+            return index_path
+        head, sep, rest = index_path.partition("/")
+        if head.upper() == "INBOX" and sep and (rest in tree or self._drops_inbox_prefix(account, tree)):
+            return rest
+        return index_path
+
+    def _drops_inbox_prefix(self, account: str, tree: set[str]) -> bool:
+        for b in self._load().by_account.get(account, []):
+            head, sep, rest = b.path.partition("/")
+            if head.upper() == "INBOX" and sep and b.path not in tree and rest in tree:
+                return True
+        return False
+
     def mailboxes(self, account: str) -> list[Mailbox]:
         lay = self._load()
         allm = lay.all_mail.get(account)
         out = [
-            Mailbox(account, b.path, b.total, b.unread, all_mail=(b.row == allm))
+            Mailbox(account, self._name(account, b.path), b.total, b.unread, all_mail=(b.row == allm))
             for b in lay.by_account.get(account, [])
         ]
         known = {m.path for m in out}
@@ -119,10 +142,11 @@ class AppleMail:
                 system = lay.system.get(account, frozenset())
                 chosen = [m for m in linked if m not in system] or [m for m in linked if m in system]
                 # A label whose mailbox is still unknown gets a name no policy lists, so it counts as hidden.
-                paths = (tuple(lay.boxes[m].path if m in lay.boxes else f"<unknown mailbox {m}>" for m in chosen)
-                         if chosen else (box.path,))
+                paths = (tuple(self._name(account, lay.boxes[m].path) if m in lay.boxes
+                               else f"<unknown mailbox {m}>" for m in chosen)
+                         if chosen else (self._name(account, box.path),))
             else:
-                paths = (box.path,)
+                paths = (self._name(account, box.path),)
             out.append(summary_from_row(raw, account, paths))
         return out
 
@@ -132,7 +156,7 @@ class AppleMail:
         params: list = []
         for account, visible_paths in query.scope.items():
             rows = lay.by_account.get(account, [])
-            visible = [b.row for b in rows if b.path in visible_paths]
+            visible = [b.row for b in rows if self._name(account, b.path) in visible_paths]
             if not visible:
                 continue  # nothing of this account is visible (and SQL's "not in ()" would misbehave)
             allm = lay.all_mail.get(account)
@@ -164,7 +188,7 @@ class AppleMail:
         where = "(" + " or ".join(parts) + ")"
         if query.mailbox is not None:
             account, path = query.mailbox
-            target = next((b for b in lay.by_account.get(account, []) if b.path == path), None)
+            target = next((b for b in lay.by_account.get(account, []) if self._name(account, b.path) == path), None)
             if target is None:
                 return "0", []
             allm = lay.all_mail.get(account)
@@ -219,7 +243,7 @@ class AppleMail:
             attachments = parsed.attachments or attachments_from_names(self.index.attachment_names(row))
             return Message(summary, to or parsed.to, cc or parsed.cc, cap(parsed.text, max_chars), attachments,
                            parsed.bcc)
-        result = run_script("message.js", summary.account, box.path, str(row))
+        result = run_script("message.js", summary.account, self._name(summary.account, box.path), str(row))
         text = tidy(result.get("content") or "")
         return Message(
             summary, to or tuple(result.get("to") or ()), cc or tuple(result.get("cc") or ()), cap(text, max_chars)
@@ -231,7 +255,9 @@ class AppleMail:
         raws = self.index.summaries("m.ROWID = ?", [row], limit=1)
         if not raws:
             raise MailError("the message no longer exists")
-        return self._load().boxes[raws[0][2]].path
+        lay = self._load()
+        box = lay.boxes[raws[0][2]]
+        return self._name(lay.by_uuid[box.account_uuid], box.path)
 
     def mark(self, account: str, row: int, read: bool | None, flagged: bool | None) -> None:
         flag = {True: "1", False: "0", None: ""}
