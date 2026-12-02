@@ -38,6 +38,8 @@ saves on Aruba and leaves nothing open in Mail. Sending was checked live on both
 | IMAP write tests | A second test target: a folder `mailgate-test` in an IMAP account of Pablo's (named in `program/LOCAL.md`); sends only to that account's own address; its other folders stay read-only for tests. | Pablo, 2 Dec |
 | First user's client | The Claude desktop app, so the desktop extension and a settings screen opened by double-click are on the critical path. | Pablo, 2 Dec |
 | Composing | Drafts and sends go through Mail's scripting with a visible compose window (about a second on screen); no account passwords are handled by mailgate. | Pablo, 2 Dec |
+| Release | Public right away once the remaining live checks pass (send rerun on both test accounts, settings click-through, Claude desktop app): make the repository public and tag v0.1.0, then install for the first user from the public release. | Pablo, 2 Dec |
+| Desktop route | The Claude desktop app is served by `mailgate install claude-desktop` (run by `install.sh` when the app is present), which writes the app's own server configuration; a `.mcpb` extension is optional polish, to be built against the current format specification after the release. | default, 2 Dec |
 | Codex registration | mailgate registered in Pablo's Codex with the read-only profile (a backup of the config is kept in /tmp); a `codex exec` run saw the seven read tools and no send tool. | Pablo, 2 Dec |
 | Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
 | Full Disk Access | Required for the app that runs mailgate, including the Claude desktop app; no script path for listing. Setup asks for it, the README states that it is a broad permission. | Pablo, 2 Dec |
@@ -98,7 +100,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 4.1 | `mailgate setup` and `mailgate policy show` | done | `cli.py`: setup asks per account for a preset (or takes `--account NAME=PRESET --yes`), pins Mail's account identifier, writes the policy atomically with mode 600 after validating it; `policy show` prints a table, `policy check` validates |
 | 4.2 | `mailgate doctor` | done | Run on the development Mac: policy, Mail scripting, Full Disk Access, which apps may control Mail (terminals flagged), the old apple-mail plugin in Claude Code and Codex, and registration in each client |
 | 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | done | Installers for Claude Code, Codex and the Claude desktop app; plugin and marketplace manifests. Codex: registered with the read-only profile on the development Mac; a `codex exec` run listed the seven read tools, reported the policy correctly and found no tool able to send |
-| 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | blocked | Pablo installs the Claude desktop app |
+| 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | blocked | Route for the first release is `mailgate install claude-desktop`; checking it needs the Claude desktop app installed (Pablo, sitting planned for the evening of 2 Dec). The `.mcpb` extension comes after the release |
 | 4.5 | One-command installer for a Mac with nothing installed | done | `install.sh` (uv if missing, `uv tool install`, setup, install for the clients found, doctor, privacy-setting instructions). Checked: `uv tool install` into a temporary folder gives working `mailgate` and `mailgate-mcp`, and the wheel holds all 11 Mail scripts. The `curl … | bash` route works only once the repository is public |
 
 ### Phase 5: settings screen
@@ -121,7 +123,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|---|
 | 7.1 | README with separate getting-started paths, the guarantee table and the threat model | done | `README.md`: what mailgate protects against per agent app, setup without and with a terminal, the policy, tools, how it works, known limits, development and live-test markers |
 | 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | done | `program/AUDIT-2026-12-02.md`: 3 high, 14 medium and 6 low findings fixed (or set aside with the reason), 298 tests pass, live checks pass again |
-| 7.3 | Public release v0.1.0 | blocked | Pablo's go |
+| 7.3 | Public release v0.1.0 | blocked | Pablo's go is given for right after the checks; waits for the sitting (send rerun, settings click-through, desktop app) |
 | 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
 
 ### Phase 8: signed helper (later)
@@ -141,11 +143,11 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | Needed for | What | State |
 |---|---|---|
-| Step 4.4 | Install the Claude desktop app on the development Mac | waiting |
-| Step 7.3 | Go for the public repository and release | waiting |
-| Step 7.4 | Access to the first users' Macs; go to disable the old plugin in his own sessions | waiting |
-| Step 8.1 | Click the macOS consent prompt; decide on the paid Apple Developer Program (99 USD per year) for distribution | waiting |
-| Step 9.1 | A ChatGPT account on the plan the first user has | waiting |
+| Steps 3.4, 5.3, 0.4, 4.4 | One sitting at the Mac (about 15 minutes): six dialogs for the send rerun on both test accounts, a click-through of the settings page, installing the Claude desktop app and one dialog check from it | planned for the evening of 2 Dec |
+| Step 7.4 | Access to the first user's Mac for the install | waiting |
+| Step 8.1 | Click the macOS consent prompt for the signed helper; decide on the paid Apple Developer Program (99 USD per year) for distribution | later |
+| Step 9.1 | A ChatGPT account on the plan the first user has | later |
+| Housekeeping | Remove the test labels, mailboxes and drafts from the test accounts in Mail (Mail's scripting cannot remove a Gmail label); decide on the plaintext GitLab token in the Codex config | waiting |
 
 ## Design
 
