@@ -13,7 +13,7 @@ moves them, creates mailboxes, writes drafts (new, reply, forward) and saves att
 is checked on the real Mail of the development Mac, changes only on the test account. Sending behind a confirmation
 dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension. Changes are now
 checked live on both a Gmail and an IMAP (Aruba) account; drafts and sends use a visible compose window, which
-saves on Aruba and leaves nothing open in Mail. Sending on Aruba still needs a live check with Pablo clicking.
+saves on Aruba and leaves nothing open in Mail. Sending was checked live on both accounts with Pablo clicking the dialogs.
 
 ## Decisions
 
@@ -88,7 +88,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 3.1 | Confirmation dialog and the three send modes | done | Live with Pablo clicking (2 Dec): the dialog came up in front of Mail and returned his answer; Cancel left the draft unsent in Drafts. This also closes step 0.4 |
 | 3.2 | Recipient patterns and the hourly cap | done | Allow-list asks for any recipient outside it; cap counted from the journal; unit tests |
 | 3.3 | `mail_send` and `mail_trash`, with forced interaction in Claude Code | done | Send rebuilds the message from the draft, then trashes the draft and reports the sent copy's From; trash asks once per call; both tools carry `anthropic/requiresUserInteraction`; 205 tests pass |
-| 3.4 | Live checks: sends only to the test address; a message carrying instructions must not lead to a send without the dialog | done | `tests/test_live_send.py` (marker `live_send`), 3 pass: Cancel refused, Send sent in 20 s including the click and from the test account's own address, Move to Trash moved the cancelled draft. The instruction-carrying message was not run as an agent test: in `confirm` mode no path reaches `send_message` without the dialog, which the unit tests check |
+| 3.4 | Live checks: sends only to the test address; a message carrying instructions must not lead to a send without the dialog | done | `tests/test_live_send.py` (marker `live_send`), 3 pass: Cancel refused, Send sent in 20 s including the click and from the test account's own address, Move to Trash moved the cancelled draft. Repeated on the Aruba account the same evening: sent in 13.7 s including the click, from the account's own address, nothing left open in Mail. The instruction-carrying message was not run as an agent test: in `confirm` mode no path reaches `send_message` without the dialog, which the unit tests check |
 
 ### Phase 4: setup for people and the three clients
 
@@ -387,7 +387,6 @@ internal for finding message files.
   right address. Candidate explanations: Mail's state before the new sign-in, or the spike script's sender value.
   `mail_send` reports any mismatch, so a recurrence shows in its answer.
 - Live check of `mail_save_attachment` waits for a test message with an attachment (phase 3).
-- A live send on the Aruba account (needs Pablo to click the dialog).
 - The live send of step 3.4 was seen in the test account's Sent (right From) but not in its inbox within two
   minutes. Gmail may file self-addressed mail under Sent only; not checked further.
 
