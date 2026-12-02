@@ -34,6 +34,8 @@ BOXES = [
     (10, f"imap://{GMAIL}/%5BGmail%5D/All%20Mail", None),
     (11, f"imap://{GMAIL}/INBOX", 10),
     (12, f"imap://{GMAIL}/Medical", 10),
+    (13, f"imap://{GMAIL}/%5BGmail%5D/Important", 10),
+    (14, f"imap://{GMAIL}/%5BGmail%5D/Spam", 10),
 ]
 
 # row, mailbox row, labels, subject, days after 1 Nov 2026
@@ -45,6 +47,9 @@ MESSAGES = [
     (202, 10, [11, 12], "Lab results", 5),
     (203, 10, [], "Old receipt", 6),
     (204, 10, [12], "Prescription", 7),
+    (205, 10, [11, 13], "Important invoice", 8),
+    (206, 10, [13], "Archived important", 9),
+    (207, 10, [14], "Spam offer", 10),
 ]
 
 
@@ -87,25 +92,33 @@ def test_accounts_and_gmail_detection(backend):
     kinds = {a.name: a.kind for a in backend.accounts()}
     assert kinds == {"Work": "imap", "Gmail": "gmail"}
     boxes = {m.path: m.all_mail for m in backend.mailboxes("Gmail")}
-    assert boxes == {"INBOX": False, "Medical": False, "[Gmail]/All Mail": True}
+    assert boxes == {"INBOX": False, "Medical": False, "[Gmail]/All Mail": True, "[Gmail]/Important": False,
+                     "[Gmail]/Spam": False}
 
 
 def test_membership_uses_gmail_labels(backend):
     assert backend.summary(202).mailboxes == ("INBOX", "Medical")
     assert backend.summary(203).mailboxes == ("[Gmail]/All Mail",)
     assert backend.summary(101).mailboxes == ("INBOX",)
+    assert backend.summary(205).mailboxes == ("INBOX",)  # Important does not count next to INBOX
+    assert backend.summary(206).mailboxes == ("[Gmail]/Important",)
+    assert backend.summary(207).mailboxes == ("[Gmail]/Spam",)
 
 
 @pytest.mark.parametrize(
     ("scope", "expected"),
     [
-        ({"Gmail": {"INBOX"}}, ["Newsletter"]),
-        ({"Gmail": {"INBOX", "Medical"}}, ["Lab results", "Newsletter", "Prescription"]),
-        ({"Gmail": {"INBOX", "[Gmail]/All Mail"}}, ["Newsletter", "Old receipt"]),
+        ({"Gmail": {"INBOX"}}, ["Important invoice", "Newsletter"]),
+        ({"Gmail": {"INBOX", "Medical"}}, ["Important invoice", "Lab results", "Newsletter", "Prescription"]),
+        ({"Gmail": {"INBOX", "[Gmail]/All Mail"}}, ["Important invoice", "Newsletter", "Old receipt"]),
+        ({"Gmail": {"[Gmail]/Important"}}, ["Archived important"]),
+        ({"Gmail": {"[Gmail]/Spam"}}, ["Spam offer"]),
+        ({"Gmail": {"INBOX", "Medical", "[Gmail]/Important"}},
+         ["Archived important", "Important invoice", "Lab results", "Newsletter", "Prescription"]),
         ({"Gmail": {"Medical"}}, ["Prescription"]),
         ({"Gmail": set()}, []),
         ({"Work": {"INBOX", "Clients/ACME"}}, ["ACME order", "Invoice 12"]),
-        ({"Work": {"INBOX"}, "Gmail": {"INBOX"}}, ["Invoice 12", "Newsletter"]),
+        ({"Work": {"INBOX"}, "Gmail": {"INBOX"}}, ["Important invoice", "Invoice 12", "Newsletter"]),
         ({}, []),
     ],
 )
@@ -144,7 +157,9 @@ def test_gate_over_the_real_backend(backend):
         }}},
     })
     gate = Gate(policy, backend)
-    assert subjects(v.summary for v in gate.search()) == ["ACME order", "Invoice 12", "Newsletter", "Old receipt"]
+    assert subjects(v.summary for v in gate.search()) == [
+        "ACME order", "Archived important", "Important invoice", "Invoice 12", "Newsletter", "Old receipt", "Spam offer"
+    ]
     with pytest.raises(Refused):
         gate.resolve(make_handle(backend.summary(202)))
     assert gate.resolve(make_handle(backend.summary(203))).summary.subject == "Old receipt"

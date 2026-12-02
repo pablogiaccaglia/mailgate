@@ -35,6 +35,8 @@ drafts, attachments, on the test account only) is next.
 | Read path | Listing, search and threads from Mail's index database (read-only); bodies from message files with Full Disk Access, from scripts otherwise; changes through scripts. Measured: 0.05 s against 42 s for the newest 50 of an 86,525-message inbox. | default, 2 Dec |
 | Script language | JavaScript for Automation, values through `argv`, JSON output; AppleScript only where JXA has a defect for an operation. | default, 2 Dec |
 | Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
+| Full Disk Access | Required for the app that runs mailgate, including the Claude desktop app; no script path for listing. Setup asks for it, the README states that it is a broad permission. | Pablo, 2 Dec |
+| Gmail labels | A Gmail message belongs to its INBOX and user labels; only without those to Gmail's own labels (siblings of All Mail: Important, Starred, Sent, Spam, Trash, Drafts); only without any label to All Mail. Without this, "only INBOX" hid 4,894 of 89,107 Gmail inbox messages (those also marked Important). | default, 2 Dec |
 
 ## Steps
 
@@ -284,8 +286,8 @@ read-only), measured from the shell with `sqlite3`:
   resolve the whole inbox first, which is what made the large-inbox script reads slow.
 - The message file is `<account UUID>/<mailbox path>.mbox/<store UUID>/Data/<digits of id div 1000, reversed,
   one per folder>/Messages/<id>.emlx`, or `<id>.partial.emlx` when attachments were not downloaded.
-- Reading the index and the message files needs Full Disk Access for the process that reads them. A client
-  without it falls back to scripts: correct but slow on large mailboxes, and `mailgate doctor` says so.
+- Reading the index and the message files needs Full Disk Access for the process that reads them. Pablo chose
+  (2 Dec) to require it rather than build a slow script path for listing; see Decisions.
 - Dates in `messages.date_received` are Unix seconds.
 
 Decision (default, recorded in Decisions): listing, search and threads come from the index; message bodies come

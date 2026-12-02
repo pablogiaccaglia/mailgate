@@ -142,17 +142,25 @@ What "the mailboxes a message belongs to" means depends on the account:
 
 - **IMAP, iCloud and Exchange accounts.** A message is in exactly one mailbox.
 - **Gmail.** Gmail stores each message once, in All Mail, and expresses folders as labels. Mail mirrors this:
-  the message row sits in All Mail, and each label (INBOX, Important, a user label) is a separate link. For
-  Gmail mailgate takes the message's labels as its mailboxes and ignores All Mail, except for a message with no
-  label at all (archived), which belongs to All Mail. A Gmail account whose policy hides All Mail therefore
-  still shows its inbox, and an archived message is visible only if All Mail is.
+  the message row sits in All Mail, and each label is a separate link. Gmail's own labels (Important, Starred,
+  Sent, Drafts, Spam, Trash) live in the same parent folder as All Mail, `[Gmail]/` or `[Google Mail]/` in
+  whatever language the account uses, while INBOX and the user's labels live outside it. mailgate uses that
+  position, not the translated names, to tell the two apart. A Gmail message belongs to its INBOX and user
+  labels; when it has none, to its Gmail labels; when it has none of those either (archived), to All Mail.
 
-Two worked cases, for a profile on a Gmail account with `{"mode": "all_except", "names": ["Medical"]}`:
+Gmail adds Important to about one inbox message in twenty (4,894 of 89,107 inbox messages across the two Gmail
+accounts on the development Mac carry a second label, almost all Important). Counting Important as a mailbox
+would make a policy of "only INBOX" hide all of them, which is why Gmail's own labels count only for messages
+that have no other label. Worked cases for a profile on a Gmail account:
 
-| Message labels | Visible | Why |
-|---|---|---|
-| INBOX, Important | yes | every label is visible |
-| INBOX, Medical | no | Medical is hidden |
+| Message labels | Policy mailboxes | Belongs to | Visible |
+|---|---|---|---|
+| INBOX, Important | only INBOX | INBOX | yes |
+| INBOX, Medical | all except Medical | INBOX, Medical | no: Medical is hidden |
+| INBOX, mailgate-test | only mailgate-test | INBOX, mailgate-test | no: INBOX is hidden |
+| Important | only INBOX | Important | no |
+| Spam | all except Spam | Spam | no |
+| none (archived) | all except All Mail | All Mail | no |
 
 A search without an account argument covers the visible scope of every listed account, never the whole store.
 
@@ -185,12 +193,16 @@ the index is the main read path. The index layout mailgate relies on:
 | `attachments` | Attachment names per message |
 
 The schema is undocumented and can change with macOS releases. mailgate checks at start that the columns it
-uses exist, refuses index reads otherwise, and falls back to scripts.
+uses exist and refuses to read otherwise, with a message that names the missing column.
 
-A message body comes from Mail's message file (`.emlx`) when the process has Full Disk Access, and from a
-script (`content` of the message, addressed directly by id) otherwise. Reading the index also needs Full Disk
-Access; without it, listing and search fall back to scripts that read bounded index ranges of one mailbox,
-which is correct but slow on large mailboxes, and `mailgate doctor` says so.
+Reading the index needs Full Disk Access for the app that runs mailgate: the terminal for Claude Code and Codex,
+the Claude app for the Claude desktop app. Setup asks for it, and `mailgate doctor` checks it. mailgate has no
+slower read path for clients without it, because listing a large mailbox through scripts takes tens of seconds
+(42 s for 50 messages of an 86,525-message inbox). Full Disk Access is a broad permission: every other extension
+running inside the same app can read any file too, which the README states where it asks for it.
+
+A message body comes from Mail's message file (`.emlx`), and from a script (`content` of the message, addressed
+directly by id) when the file is not on disk.
 
 Mail answers script requests one at a time, and a request keeps running inside Mail after the caller gives up.
 Every script mailgate runs is therefore bounded by construction (one message, or an index range of at most one

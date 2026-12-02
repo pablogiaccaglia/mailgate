@@ -1,8 +1,12 @@
 """The real backend: Mail's index for lists and searches, message files or scripts for bodies.
 
 Membership follows the policy's rule. For a Gmail account Mail stores each message once, in All Mail, and links
-it to its labels (INBOX, Important, user labels); the message belongs to its labels, or to All Mail when it has
-none. For other accounts a message belongs to the one mailbox that holds it.
+it to its labels. Gmail's own labels (Important, Starred, Sent, Drafts, Spam, Trash) sit in the same parent folder
+as All Mail (``[Gmail]/`` or ``[Google Mail]/``, whatever the language); INBOX and the user's labels sit outside
+it. A Gmail message belongs to its INBOX and user labels; when it has none, to its Gmail labels; when it has none
+of those either, to All Mail. Important and Starred therefore never hide an inbox message, while a message only in
+Spam or Trash is governed by those mailboxes. For other accounts a message belongs to the one mailbox that holds
+it.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ class _Layout:
     boxes: dict[int, MailboxRow]
     by_account: dict[str, list[MailboxRow]]
     all_mail: dict[str, int]  # account name to its All Mail row (Gmail only)
+    system: dict[str, frozenset[int]]  # account name to its Gmail-label rows (siblings of All Mail)
 
 
 class AppleMail:
@@ -50,6 +55,7 @@ class AppleMail:
         by_uuid: dict[str, str] = {}
         by_account: dict[str, list[MailboxRow]] = {}
         all_mail: dict[str, int] = {}
+        system: dict[str, frozenset[int]] = {}
         for item in raw:
             uuid = str(item["id"]).upper()
             rows = sorted((b for b in boxes.values() if b.account_uuid == uuid), key=lambda b: b.path.lower())
@@ -60,7 +66,11 @@ class AppleMail:
             by_account[item["name"]] = rows
             if gmail_all:
                 all_mail[item["name"]] = gmail_all[0]
-        layout = _Layout(accounts, by_uuid, boxes, by_account, all_mail)
+                parent, sep, _ = boxes[gmail_all[0]].path.rpartition("/")
+                system[item["name"]] = frozenset(
+                    b.row for b in rows if sep and b.row != gmail_all[0] and b.path.startswith(parent + "/")
+                )
+        layout = _Layout(accounts, by_uuid, boxes, by_account, all_mail, system)
         self._layout = (now, layout)
         return layout
 
@@ -86,8 +96,10 @@ class AppleMail:
                 continue
             account = lay.by_uuid[box.account_uuid]
             if lay.all_mail.get(account) == box.row:
-                linked = [lay.boxes[m].path for m in labels.get(raw[0], []) if m in lay.boxes]
-                paths = tuple(linked) if linked else (box.path,)
+                linked = [m for m in labels.get(raw[0], []) if m in lay.boxes]
+                system = lay.system.get(account, frozenset())
+                chosen = [m for m in linked if m not in system] or [m for m in linked if m in system]
+                paths = tuple(lay.boxes[m].path for m in chosen) if chosen else (box.path,)
             else:
                 paths = (box.path,)
             out.append(summary_from_row(raw, account, paths))
@@ -108,17 +120,24 @@ class AppleMail:
                 parts.append(f"m.mailbox in ({','.join('?' * len(direct))})")
                 params += direct
             if allm is not None:
-                # A Gmail message sits in All Mail. It is visible when none of its labels is hidden, and either
-                # it has a label (all visible) or All Mail itself is visible (an archived message has no label).
-                marks = ",".join("?" * len(visible))
-                cond = (
-                    "(m.mailbox = ? and not exists(select 1 from labels l where l.message_id = m.ROWID"
-                    f" and l.mailbox_id not in ({marks}))"
-                )
-                if allm not in visible:
-                    cond += " and exists(select 1 from labels l where l.message_id = m.ROWID)"
-                parts.append(cond + ")")
-                params += [allm, *visible]
+                # A Gmail message sits in All Mail. Its mailboxes are its user labels (INBOX included); when it
+                # has none, its Gmail labels; when it has none of those, All Mail. Every one must be visible.
+                sys_rows = sorted(lay.system.get(account, frozenset()))
+                user_rows = [b.row for b in rows if b.row != allm and b.row not in lay.system.get(account, ())]
+                has_user, p_user = _has_label(user_rows)
+                has_sys, p_sys = _has_label(sys_rows)
+                hidden_user, p_hu = _has_label(user_rows, outside=visible)
+                hidden_sys, p_hs = _has_label(sys_rows, outside=visible)
+                options = [
+                    f"({has_user} and not {hidden_user})",
+                    f"(not {has_user} and {has_sys} and not {hidden_sys})",
+                ]
+                opt_params = [*p_user, *p_hu, *p_user, *p_sys, *p_hs]
+                if allm in visible:
+                    options.append(f"(not {has_user} and not {has_sys})")
+                    opt_params += [*p_user, *p_sys]
+                parts.append(f"(m.mailbox = ? and ({' or '.join(options)}))")
+                params += [allm, *opt_params]
         if not parts:
             return "0", []
         where = "(" + " or ".join(parts) + ")"
@@ -193,6 +212,18 @@ class AppleMail:
             if hits:
                 return Path(hits[0])
         return None
+
+
+def _has_label(rows: list[int], outside: list[int] | None = None) -> tuple[str, list[int]]:
+    """SQL that is true when the message has a label among ``rows`` (and, with ``outside``, not among those)."""
+    if not rows:
+        return "0", []
+    cond = f"l.mailbox_id in ({','.join('?' * len(rows))})"
+    params = list(rows)
+    if outside:
+        cond += f" and l.mailbox_id not in ({','.join('?' * len(outside))})"
+        params += outside
+    return f"exists(select 1 from labels l where l.message_id = m.ROWID and {cond})", params
 
 
 def _kind(account_type: str) -> str:
