@@ -114,9 +114,14 @@ def audit(event: dict) -> None:
 
 def _audit_targets(arguments: dict) -> dict:
     keep = {}
-    for key in ("handle", "handles", "account", "mailbox", "to_mailbox", "page", "page_size"):
-        if arguments.get(key) is not None:
-            keep[key] = arguments[key]
+    for key in ("handle", "handles", "account", "mailbox", "to_mailbox", "page", "page_size", "draft"):
+        value = arguments.get(key)
+        if value is None:
+            continue
+        if isinstance(value, list):
+            keep[key] = [str(v)[:40] for v in value[:20]] + ([f"… {len(value) - 20} more"] if len(value) > 20 else [])
+        else:
+            keep[key] = str(value)[:200]
     return keep
 
 
@@ -178,6 +183,10 @@ def build_server(runtime: Runtime) -> MCPServer:
                     audit({**record, "decision": "refused" if isinstance(exc, Refused) else "failed",
                            "reason": str(exc), "ms": round((time.monotonic() - started) * 1000)})
                     raise ToolError(str(exc)) from None
+                except Exception as exc:
+                    audit({**record, "decision": "error", "reason": type(exc).__name__,
+                           "ms": round((time.monotonic() - started) * 1000)})
+                    raise
                 count = len(result) if isinstance(result, list) else result.get("count") if isinstance(
                     result, dict) else None
                 audit({**record, "decision": "allowed", "count": count,
@@ -224,8 +233,8 @@ def build_server(runtime: Runtime) -> MCPServer:
 
     @tool("mail_mailboxes", "read", "List the mailboxes you may see in one account, with message counts.")
     def mail_mailboxes(account: str) -> list[dict]:
-        return [{"mailbox": mb.path, "total": mb.total, "unread": mb.unread, "you_may": sorted(caps)}
-                for mb, caps in runtime.gate().mailboxes(account)]
+        return [{"mailbox": mb.path, "total": total, "unread": unread, "you_may": sorted(caps)}
+                for mb, caps, total, unread in runtime.gate().mailbox_counts(account)]
 
     @tool(
         "mail_search",

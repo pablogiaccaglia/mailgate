@@ -57,7 +57,10 @@ class AppleMail:
         by_account: dict[str, list[MailboxRow]] = {}
         all_mail: dict[str, int] = {}
         system: dict[str, frozenset[int]] = {}
+        names = [item["name"] for item in raw]
         for item in raw:
+            if names.count(item["name"]) > 1:
+                continue  # two accounts with one name cannot be told apart by the policy: neither is used
             uuid = str(item["id"]).upper()
             rows = sorted((b for b in boxes.values() if b.account_uuid == uuid), key=lambda b: b.path.lower())
             gmail_all = [b.row for b in rows if b.row in sources]
@@ -230,6 +233,11 @@ class AppleMail:
             offset=query.offset,
         )
         return self._summaries(raws)
+
+    def count(self, query: Query) -> int:
+        where, params = self._scope_sql(query)
+        filters, fparams = build_filters(query)
+        return self.index.count(" and ".join([where, *filters]), params + fparams)
 
     def summary(self, row: int) -> Summary | None:
         found = self._summaries(self.index.summaries("m.ROWID = ?", [row], limit=1))

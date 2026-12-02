@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import confirm
+from .actions import is_junk_or_trash
 from .cli import write_policy
 from .policy import CAPABILITIES, PRESETS, PolicyError, load_policy, parse_policy, widenings
 from .scripts import STATE_DIR
@@ -75,7 +76,8 @@ class SettingsApp:
                 "name": name,
                 "preset": preset_of(grant.capabilities) if grant else "none",
                 "capabilities": sorted(grant.capabilities, key=CAPABILITIES.index) if grant else [],
-                "mailboxes": [{"path": b, "visible": b in visible} for b in boxes],
+                "mailboxes": [{"path": b, "visible": b in visible, "suggested": not is_junk_or_trash(b)}
+                              for b in boxes],
             })
         return {
             "problem": problem,

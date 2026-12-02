@@ -270,3 +270,10 @@ def test_gmail_draft_copy_in_all_mail_follows_drafts(backend):
     assert "Gmail draft" not in subjects(backend.search(hidden_drafts))
     shown = Query(scope={"Gmail": frozenset({"INBOX", "[Gmail]/All Mail", "[Gmail]/Drafts"})}, limit=50)
     assert subjects(backend.search(shown)).count("Gmail draft") == 2
+
+
+def test_accounts_sharing_a_name_are_left_out(index, monkeypatch, tmp_path):
+    twins = [{"name": "Work", "id": WORK, "type": "imap", "addresses": []},
+             {"name": "Work", "id": GMAIL, "type": "imap", "addresses": []}]
+    monkeypatch.setattr(applemail, "run_script", lambda name, *a, **k: twins if name == "accounts.js" else [])
+    assert AppleMail(index, mail_root=tmp_path).accounts() == []

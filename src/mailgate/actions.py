@@ -476,6 +476,17 @@ SPECIAL_NAMES = {
 }
 
 
+JUNK_AND_TRASH = {"trash", "deleted messages", "deleted items", "bin", "cestino", "posta eliminata", "eliminati",
+                  "junk", "junk e-mail", "junk email", "spam", "posta indesiderata"}
+
+
+def is_junk_or_trash(path: str) -> bool:
+    """Mailboxes that setup hides by default: junk mail is where injected instructions most often arrive."""
+    last = path.rsplit("/", 1)[-1].strip().lower()
+    return last in JUNK_AND_TRASH or path.lower() in ("[gmail]/spam", "[gmail]/trash", "[google mail]/spam",
+                                                     "[google mail]/bin", "[gmail]/cestino")
+
+
 def is_special_mailbox(path: str) -> bool:
     """Mail's own mailboxes, which a move must not target: Trash and Junk would skip the trash capability and its
     dialog, and Sent, Drafts and Outbox are Mail's to manage. Gmail's own labels sit under "[Gmail]/" or

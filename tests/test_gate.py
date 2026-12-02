@@ -227,3 +227,10 @@ def test_hidden_row_is_not_followed_to_a_visible_copy(mail):
     mail.add_message("Work", ("INBOX",), subject="Sent to both", gid=shared)
     with pytest.raises(Refused, match="no visible message"):
         gate(mail).resolve(make_handle(mail.summary(hidden)))
+
+
+def test_mailbox_counts_leave_out_messages_in_hidden_mailboxes(mail):
+    mail.add_message("Gmail", ("INBOX",), subject="Plain", days=8)
+    counts = {mb.path: (total, unread) for mb, _, total, unread in gate(mail).mailbox_counts("Gmail")}
+    # The fixture's Gmail INBOX holds "Newsletter", "Lab results" (also in hidden Medical) and "Plain".
+    assert counts["INBOX"] == (2, 2)

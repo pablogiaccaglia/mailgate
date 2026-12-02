@@ -30,7 +30,8 @@ account is the test account and who the first users are, live in `program/LOCAL.
 - Every script that talks to Mail is a fixed file in `src/mailgate/scripts/`. Values reach the script as arguments
   (`on run argv`) and are never spliced into the script text.
 - Every tool call passes through the gate in `src/mailgate/gate.py`, and no tool calls the backend directly.
-- The policy fails closed. If it contains an unknown key, capability or account, only `mail_policy` stays exposed.
+- The policy fails closed. If the file has an unknown key or capability, an unpinned account or any other problem,
+  only `mail_policy` stays exposed. An account the policy names but Mail lacks is ignored and reported.
 
 ## Done means
 

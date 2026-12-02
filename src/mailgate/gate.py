@@ -119,6 +119,22 @@ class Gate:
                 out.append((mb, caps))
         return out
 
+    def mailbox_counts(self, account: str) -> list[tuple[Mailbox, frozenset[str], int, int]]:
+        """Visible mailboxes with the number of visible messages and of visible unread ones in each. Mail's own
+        totals would count messages that also sit in a hidden mailbox."""
+        visible = self.mailboxes(account)
+        everything = self._cached(f"mailboxes:{account}", lambda: self.backend.mailboxes(account))
+        if len(visible) == len(everything):
+            # Nothing of the account is hidden, so Mail's own totals are exact (and counting 90,000 labelled
+            # messages through the scope takes seconds).
+            return [(mb, caps, mb.total, mb.unread) for mb, caps in visible]
+        scope = {account: frozenset(mb.path for mb, _ in visible)}
+        out = []
+        for mb, caps in visible:
+            q = Query(scope=scope, mailbox=(account, mb.path), limit=1)
+            out.append((mb, caps, self.backend.count(q), self.backend.count(Query(**{**q.__dict__, "unread": True}))))
+        return out
+
     def scope(self, account: str | None = None) -> dict[str, frozenset[str]]:
         """Readable mailbox paths per visible account (one account when ``account`` is given)."""
         names = [account] if account else [a.name for a in self.accounts()]

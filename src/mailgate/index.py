@@ -165,6 +165,10 @@ class IndexReader:
     def newest_row(self) -> int:
         return self.db.execute("select ifnull(max(ROWID), 0) from messages").fetchone()[0]
 
+    def count(self, where: str, params: list) -> int:
+        sql = f"select count(*) from messages m where m.deleted = 0 and ({where})"
+        return self.db.execute(sql, params).fetchone()[0]
+
     def rows_for_gid(self, gid: int) -> list[int]:
         return [r for (r,) in self.db.execute("select ROWID from messages where global_message_id = ? and deleted = 0",
                                               (gid,))]

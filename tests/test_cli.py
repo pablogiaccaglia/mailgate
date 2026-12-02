@@ -106,3 +106,16 @@ def test_policy_pin_fills_missing_identifiers(tmp_path, monkeypatch, capsys):
                                 "profiles": {"p": {"accounts": {"Work": {"capabilities": ["read"]}}}}}))
     assert cli.main(["--policy", str(path), "policy", "pin"]) == 0
     assert load_policy(path).accounts["Work"].uuid == UUID_A
+
+
+def test_build_policy_hides_the_given_mailboxes():
+    data = cli.build_policy({"Work": "assistant"}, {"Work": UUID_A}, "confirm", None, {"Work": ["Junk", "Trash"]})
+    assert data["profiles"]["default"]["accounts"]["Work"]["mailboxes"] == {"mode": "all_except",
+                                                                           "names": ["Junk", "Trash"]}
+
+
+@pytest.mark.parametrize(("path", "hidden"), [("Junk", True), ("INBOX/Spam", True), ("[Gmail]/Spam", True),
+                                              ("Cestino", True), ("Sent", False), ("INBOX", False)])
+def test_junk_and_trash_are_recognised(path, hidden):
+    from mailgate.actions import is_junk_or_trash
+    assert is_junk_or_trash(path) is hidden

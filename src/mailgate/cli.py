@@ -64,7 +64,8 @@ def write_policy(data: dict, path: Path) -> None:
         raise
 
 
-def build_policy(choices: dict[str, str], uuids: dict[str, str], send_mode: str, save_folder: str | None) -> dict:
+def build_policy(choices: dict[str, str], uuids: dict[str, str], send_mode: str, save_folder: str | None,
+                 hidden: dict[str, list[str]] | None = None) -> dict:
     accounts, grants = {}, {}
     for name, preset in choices.items():
         if preset == "none":
@@ -74,6 +75,8 @@ def build_policy(choices: dict[str, str], uuids: dict[str, str], send_mode: str,
             raise PolicyError(f"Mail gave no identifier for {name!r}")
         accounts[name] = {"uuid": uuids[name], "max": caps}
         grants[name] = {"capabilities": caps}
+        if hidden and hidden.get(name):
+            grants[name]["mailboxes"] = {"mode": "all_except", "names": hidden[name]}
     if not accounts:
         raise PolicyError("no account was given to agents; the policy would be empty")
     profile: dict = {"accounts": grants}
@@ -118,7 +121,13 @@ def cmd_setup(args) -> int:
     if bad:
         print(f"Unknown preset {bad[0]!r}. Presets: {', '.join(PRESET_LABELS)}")
         return 1
-    data = build_policy(choices, uuids, "confirm", args.save_folder)
+    from .actions import is_junk_or_trash
+
+    hidden = {name: [str(p) for p in run_script("mailboxes.js", name) if is_junk_or_trash(str(p))]
+              for name, preset in choices.items() if preset != "none"}
+    data = build_policy(choices, uuids, "confirm", args.save_folder, hidden)
+    if any(hidden.values()):
+        print("\nJunk, spam and trash mailboxes stay hidden from agents; change that with 'mailgate settings'.")
     if path.exists() and not args.yes:
         if input(f"\n{path} exists. Replace it? [y/N]: ").strip().lower() != "y":
             print("Nothing written.")
@@ -262,6 +271,9 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
                          f"{', '.join(terminals)} may control Mail, so a terminal agent (Claude Code, Codex) can"
                          " run its own scripts against Mail outside mailgate: mailgate stops mistakes there, not a"
                          " determined agent"))
+    rows.append(("warn", "screen control",
+                 "an agent with a computer-use tool that may control Mail can click in Mail, including on mailgate's"
+                 " confirmation dialogs; keep Mail out of what such tools may control"))
     settings = Path.home() / ".claude/settings.json"
     if settings.exists() and '"apple-mail@' in settings.read_text(errors="ignore"):
         rows.append(("warn", "other mail tools",

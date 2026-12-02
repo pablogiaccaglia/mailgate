@@ -31,7 +31,7 @@ limits hold depends on whether the agent also has a shell on the same Mac.
 
 | Agent app | What the policy guarantees |
 |---|---|
-| Claude desktop app | Every limit holds: the agent has no shell, so mailgate is its only way to Mail. The Claude app needs Full Disk Access to read Mail's index, and every other extension inside the Claude app shares that access. |
+| Claude desktop app | Every limit holds as long as the agent has neither a shell nor a tool that controls the screen: mailgate is then its only way to Mail. A computer-use tool can click in Mail directly, including on mailgate's own confirmation dialogs, so leave Mail out of what such a tool may control. The Claude app needs Full Disk Access to read Mail's index, and every other extension inside the Claude app shares that access. |
 | Claude Code, Codex | Forbidden tools are absent and the scope is enforced inside mailgate, which stops mistakes. An agent determined to go around mailgate can still use its shell: run its own scripts against Mail, read the mail files, or edit the policy file, because the terminal holds the same macOS permissions. `mailgate doctor` says which apps hold them. |
 | ChatGPT | Not supported: ChatGPT reaches only servers on the internet, not one on the Mac. |
 

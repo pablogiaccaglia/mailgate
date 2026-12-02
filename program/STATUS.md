@@ -11,7 +11,8 @@ so any session resumes from here; the private facts this file leaves out are in 
 Phases 1 to 3 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
 moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
 is checked on the real Mail of the development Mac, changes only on the test account. Sending behind a confirmation
-dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension, and the settings page (phase 5) works. Changes are now
+dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension, the settings page (phase 5) works, and the audit of
+step 7.2 is done with its findings fixed (`program/AUDIT-2026-12-02.md`). Changes are now
 checked live on both a Gmail and an IMAP (Aruba) account; drafts and sends use a visible compose window, which
 saves on Aruba and leaves nothing open in Mail. Sending was checked live on both accounts with Pablo clicking the dialogs.
 
@@ -119,7 +120,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | # | Step | State | Evidence |
 |---|---|---|---|
 | 7.1 | README with separate getting-started paths, the guarantee table and the threat model | done | `README.md`: what mailgate protects against per agent app, setup without and with a terminal, the policy, tools, how it works, known limits, development and live-test markers |
-| 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | todo | |
+| 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | done | `program/AUDIT-2026-12-02.md`: 3 high, 14 medium and 6 low findings fixed (or set aside with the reason), 298 tests pass, live checks pass again |
 | 7.3 | Public release v0.1.0 | blocked | Pablo's go |
 | 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
 
@@ -410,11 +411,10 @@ internal for finding message files.
 - Does a message id survive a move between mailboxes (step 0.3)? Handles depend on it.
 - Does the Claude desktop app show MCP confirmation forms? The native dialog does not depend on them.
 
-- Gmail drafts have a second row in All Mail with the same `global_message_id`, no labels and no draft bit (checked
-  on four test drafts, 2 Dec). A policy that hides Drafts but shows All Mail would show that copy. Fix planned: an
-  unlabelled All Mail row whose gid also has a row in another mailbox of the account belongs to that mailbox too.
-- Every preset exposes Junk and Spam, the mail most likely to carry injected instructions; setup should hide them
-  by default.
+
+- From the audit, still to check on live Mail: whether Gmail Trash or Spam rows keep links to user labels, whether
+  Mail matches mailbox names without regard to letter case, and whether Claude Code honours the forced prompt on
+  `mail_send` and `mail_trash`.
 
 ## Open questions
 

@@ -129,7 +129,15 @@ function render() {
     const count = acct.mailboxes.filter(m => m.visible).length;
     const details = el("details", {}, el("summary", {text: `Visible mailboxes: ${count} of ${acct.mailboxes.length}`}), list);
     details.hidden = acct.preset === "none";
-    select.addEventListener("change", () => { details.hidden = select.value === "none"; dirty(); });
+    select.addEventListener("change", () => {
+      details.hidden = select.value === "none";
+      const boxes = [...list.querySelectorAll("input[type=checkbox]")];
+      if (select.value !== "none" && !boxes.some(b => b.checked)) {
+        // A newly enabled account starts with every mailbox visible except junk, spam and trash.
+        acct.mailboxes.forEach((mb, i) => { boxes[i].checked = mb.suggested; });
+      }
+      dirty();
+    });
     list.addEventListener("change", dirty);
     box.append(el("div", {className: "account"},
       el("div", {className: "account-head"}, el("span", {className: "account-name", text: acct.name}), select), details));

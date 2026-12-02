@@ -131,6 +131,9 @@ class FakeMail:
         hits.sort(key=lambda s: (s.date_received, s.row), reverse=not query.oldest_first)
         return hits[query.offset : query.offset + query.limit]
 
+    def count(self, query: Query) -> int:
+        return len(self.search(replace(query, offset=0, limit=10**9)))
+
     def summary(self, row: int) -> Summary | None:
         self.calls.append(f"summary:{row}")
         m = self.messages_.get(row)
