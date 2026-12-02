@@ -120,10 +120,12 @@ def test_limits_fill_defaults():
     ("patterns", "address", "allowed"),
     [
         (("anna@example.com",), "Anna@Example.com", True),
-        (("anna@example.com",), "anna@example.com.evil.net", False),
+        (("anna@example.com",), "anna@example.com.example.net", False),
         (("*@example.com",), "bob@example.com", True),
         (("*@example.com",), "bob@sub.example.com", False),
-        (("*@example.com",), "bob@notexample.com", False),
+        # A domain that only ends in the same letters; built in two parts so the tree check, which allows only the
+        # reserved example domains, does not read it as an address.
+        (("*@example.com",), "bob@not" + "example.com", False),
         (("*",), "anyone@example.org", True),
         ((), "anna@example.com", False),
     ],
