@@ -204,6 +204,8 @@ agent app to restart, because the app keeps the tool list it received when it st
 - **Reply and forward drafts are written by mailgate.** They quote the original message as text. A forward does not
   carry the original's attachments, and mailgate says so. `mail_send` refuses a draft that has attachments, so a
   draft like that has to be sent from Mail.
+- **Sent text is the text the dialog shows.** mailgate sends the draft's plain text with invisible characters
+  removed, so joined emoji and the zero-width joiners some scripts need lose those characters.
 - **Full Disk Access is required** for the app that runs mailgate, and it is a broad permission.
 - **Mail's index is undocumented.** At start, mailgate checks that every column it uses exists, and it stops with a
   clear message if a macOS update has changed them.

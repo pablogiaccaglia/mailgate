@@ -25,7 +25,7 @@ export PATH="$BIN:$PATH"
 
 echo
 echo "Step 1 of 3: choose what AI agents may do in each Mail account."
-mailgate setup
+mailgate setup < /dev/tty   # piped through curl, the script's own input is the script, so ask the terminal
 
 echo
 echo "Step 2 of 3: register mailgate in the agent apps found on this Mac."

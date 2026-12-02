@@ -54,7 +54,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 0.1 | Repository skeleton: licence, `pyproject.toml`, `CLAUDE.md`, this file, `tools/check_tree.py`; private GitHub repository | done | commit 6dbea87; tree check reads 6 account identities from Mail and rejects a probe file holding a real address |
 | 0.2 | Read-speed measurements on a 86,525-message inbox and a 4,183-message one, one query at a time on an idle Mail; decide whether script reads are enough or search needs Mail's index | done | Scripts: 42 s for the newest 50 on the large inbox. Index: 0.05-0.3 s for every listing and search tried. Decision: reads from the index ("Read path" below) |
 | 0.3 | Compare AppleScript and JavaScript for Automation on argument passing, structured output and bulk reads; check in the test mailbox whether a message id survives a move | done | JXA chosen ("Scripts" below). On Gmail the id survives a move, but the scripted move kept the INBOX label ("Moves on Gmail" below). Non-Gmail IMAP not tested: no writable account |
-| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | done | Checked in step 3.1 |
+| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | doing | The dialog was checked from the live send tests (pytest), where it came up in front of Mail and returned the answer; raised from a server started by an agent app (the Claude desktop app in particular) it is not yet checked |
 | 0.5 | Write the design spec in `docs/design.md` from the plan and the spike results | done | `docs/design.md`: parts, policy format, visibility rule (every mailbox of a message must be visible; Gmail labels count, All Mail only for archived mail), handles, read path, tools, sending, audit |
 
 ### Phase 1: policy core and read tier
@@ -76,7 +76,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 2.1 | Journal, then `mail_mark` and `mail_move` with undo | done | `journal.py` (state synced before each change, outcome after), `actions.py`; live: flag and unflag 0.1-0.2 s each. A move on Gmail adds the label and keeps the old one, and the answer says so. `mailgate undo` waits for the command line (phase 4) |
+| 2.1 | Journal, then `mail_mark` and `mail_move` with undo | done | `journal.py` (state synced before each change, outcome after), `actions.py`; live: flag and unflag 0.1-0.2 s each. A move on Gmail adds the label and keeps the old one, and the answer says so. `mailgate undo` exists (phase 4) but has no test and was not run live |
 | 2.2 | `mail_create_mailbox` | done | Nested creation checked live; the mailbox list now comes from Mail (`scripts/mailboxes.js`) because the index lists only mailboxes that hold a message |
 | 2.3 | `mail_draft`, `mail_draft_reply`, `mail_draft_forward`, `mail_drafts`, plain text | done | Live: draft 1.5 s, reply draft 0.8 s, both found again by handle and read back. Reply and forward drafts are built by mailgate (Mail's reply and forward save nothing without a window) |
 | 2.4 | `mail_save_attachment` into the policy's folder only | done | From the message file, or through Mail for undownloaded attachments; hostile names stay in the folder, no overwrite. Not yet checked live: no message with an attachment in the test mailbox (comes with phase 3's test sends) |
@@ -113,7 +113,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 6.1 | Search and listing from Mail's index database, read-only, same scope checks, script fallback | todo | |
+| 6.1 | Search and listing from Mail's index database, read-only, same scope checks, script fallback | moved | Done in phase 1 (the index is the main read path); no script fallback for listing, by Pablo's decision on Full Disk Access |
 
 ### Phase 7: documentation, audit, release
 
@@ -415,6 +415,11 @@ internal for finding message files.
 - From the audit, still to check on live Mail: whether Gmail Trash or Spam rows keep links to user labels, whether
   Mail matches mailbox names without regard to letter case, and whether Claude Code honours the forced prompt on
   `mail_send` and `mail_trash`.
+
+- The live send checks (step 3.4, both accounts) ran before the audit changed the send path (lock, dialog text,
+  recipient cap, sent-copy lookup); they need a rerun with Pablo clicking before the release.
+- `mail_send` sends the draft's cleaned text, the same text the dialog shows, so invisible joiners (in joined emoji,
+  and the zero-width non-joiner some scripts need) are removed from what is sent.
 
 ## Open questions
 

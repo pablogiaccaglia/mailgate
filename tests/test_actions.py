@@ -516,3 +516,8 @@ def test_saved_attachment_is_quarantined(mail, tmp_path, monkeypatch):
     with_attachment(mail)
     out = actions(mail, save_policy(tmp_path)).save_attachment(h(mail, "inbox"), "bill.pdf")
     assert [str(p) for p in marked] == [out["saved_to"]]
+
+
+@pytest.mark.parametrize("subject", ["Two  spaces", "Emoji \u2764\ufe0f here", "Tab\there"])
+def test_draft_is_found_whatever_the_subject_holds(mail, subject):
+    assert actions(mail).draft("Work", ["bob@example.com"], subject, "Body")["handle"]

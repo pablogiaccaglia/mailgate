@@ -173,7 +173,8 @@ class FakeMail:
 
     def save_draft(self, account, sender, subject, body, to, cc, bcc) -> None:
         self.calls.append(f"draft:{account}")
-        row = self.add_message(account, ("Drafts",), subject=subject, sender=sender, text=body, read=True,
+        from mailgate.sanitize import tidy  # Mail's index stores the subject; mailgate reads it back cleaned
+        row = self.add_message(account, ("Drafts",), subject=tidy(subject), sender=sender, text=body, read=True,
                                to=tuple(to))
         m = self.messages_[row]
         m.summary = replace(m.summary, is_draft=True)

@@ -24,6 +24,7 @@ from pathlib import Path
 from . import confirm, journal, scripts
 from .backend import MailError, Summary
 from .gate import Gate, Refused, Visible, make_handle
+from .sanitize import tidy
 
 # Plain ASCII before the @: no invisible or direction-changing characters that could disguise an address.
 ADDRESS = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
@@ -216,7 +217,7 @@ class Actions:
         while True:
             size = self.gate.policy.limits["max_page_size"]
             for seen in self.gate.search(account=account, drafts=True, page_size=size):
-                if seen.summary.row > newer_than and seen.summary.subject.strip() == subject.strip():
+                if seen.summary.row > newer_than and seen.summary.subject == tidy(subject):
                     return seen
             if self._clock() >= deadline:
                 return None
@@ -426,8 +427,8 @@ class Actions:
         deadline = self._clock() + self.WAIT_SECONDS
         scope = self.gate.scope(account)
         while True:
-            for summary in self.backend.search(Query(scope=scope, subject=subject, drafts=False, limit=10)):
-                if summary.row <= newer_than or summary.subject.strip() != subject.strip():
+            for summary in self.backend.search(Query(scope=scope, subject=tidy(subject), drafts=False, limit=10)):
+                if summary.row <= newer_than or summary.subject != tidy(subject):
                     continue
                 if summary.sender_address.lower() in {a.lower() for a in own} or any(
                         "sent" in m.lower() or "inviat" in m.lower() for m in summary.mailboxes):
