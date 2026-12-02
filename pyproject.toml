@@ -10,6 +10,9 @@ dependencies = [
     "mcp>=2.3,<3",
 ]
 
+[project.scripts]
+mailgate-mcp = "mailgate.server:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8",

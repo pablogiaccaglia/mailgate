@@ -60,7 +60,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 1.5 | Search and listing inside the scope, with paging | done | Scope SQL enforces the every-mailbox rule on Gmail labels; live: newest 50 across two accounts 0.007 s, text search 1.35 s |
 | 1.6 | Message read and the sanitiser | done | Bodies from `.emlx` (live: 0.005 s), script fallback `scripts/message.js`; `sanitize.py` with 15 HTML cases |
 | 1.7 | Threads and attachment listing | done | Threads by conversation id (live 0.45 s); attachments from the message file |
-| 1.8 | MCP server: registration by policy, `mail_policy`, audit log | todo | |
+| 1.8 | MCP server: registration by policy, `mail_policy`, audit log | done | `src/mailgate/server.py`, command `mailgate-mcp --profile --policy`; 13 server tests: only granted tools registered, unusable policy or unknown profile leaves only `mail_policy`, narrowing applies without restart, refusals reach the agent and the audit log, the log holds no subject, address or body |
 | 1.9 | Live read checks with a policy that exposes two accounts; every other account must be invisible through every tool | done | `tests/test_live_read.py` (marker `live`), 7 pass. The first run found two defects, both fixed with unit tests: "only INBOX" exposed `INBOX/Trash` on a server that keeps folders under INBOX (INBOX now covers only itself), and a handle to a hidden row was followed by gid to a visible copy of the same message in another account (now only a missing row is followed) |
 | 1.10 | Register in Claude Code as `mailgate` beside the old plugin; a fresh session sees only the allowed tools | todo | |
 

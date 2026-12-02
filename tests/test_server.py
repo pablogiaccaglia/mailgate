@@ -1,0 +1,140 @@
+import asyncio
+import copy
+import json
+
+import pytest
+from fake_mail import sample_mail
+from mcp.server.mcpserver.exceptions import ToolError
+from test_gate import POLICY
+
+import mailgate.server as server
+from mailgate.gate import make_handle
+
+
+@pytest.fixture
+def state(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path / "state")
+    return tmp_path / "state"
+
+
+@pytest.fixture
+def mail():
+    m = sample_mail()
+    m.rows = {
+        "inbox": m.add_message("Work", ("INBOX",), subject="Invoice 12", text="Pay the invoice", days=1),
+        "hr": m.add_message("Work", ("HR",), subject="Salary review", days=2),
+    }
+    return m
+
+
+def start(tmp_path, mail, policy=POLICY, profile=None):
+    path = tmp_path / "policy.json"
+    if policy is not None:
+        path.write_text(json.dumps(policy))
+    runtime = server.Runtime(path, profile, lambda: mail)
+    return server.build_server(runtime), runtime, path
+
+
+def tool_names(mcp):
+    return sorted(t.name for t in asyncio.run(mcp.list_tools()))
+
+
+def call(mcp, name, args=None):
+    """Call a tool and return its decoded answer, whether it came as structured content or as JSON text."""
+    result = asyncio.run(mcp.call_tool(name, args or {}))
+    if result.structured_content:
+        return result.structured_content.get("result", result.structured_content)
+    return json.loads(result.content[0].text)
+
+
+def audit_lines(state):
+    path = state / "audit.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+READ_TOOLS = ["mail_accounts", "mail_attachments", "mail_get", "mail_mailboxes", "mail_policy", "mail_search",
+              "mail_thread"]
+
+
+def test_read_profile_registers_only_read_tools(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail, profile="reader")
+    assert tool_names(mcp) == READ_TOOLS
+
+
+def test_read_tools_are_annotated_read_only(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail)
+    for t in asyncio.run(mcp.list_tools()):
+        assert t.annotations.read_only_hint is True
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [None, {"version": 1}, {**POLICY, "extra": True}],
+    ids=["missing file", "incomplete", "unknown key"],
+)
+def test_unusable_policy_leaves_only_mail_policy(tmp_path, mail, state, policy):
+    mcp, _, _ = start(tmp_path, mail, policy=policy)
+    assert tool_names(mcp) == ["mail_policy"]
+    report = call(mcp, "mail_policy")
+    assert report["usable"] is False and report["problem"]
+
+
+def test_unknown_profile_leaves_only_mail_policy(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail, profile="admin")
+    assert tool_names(mcp) == ["mail_policy"]
+    assert "no profile named 'admin'" in call(mcp, "mail_policy")["problem"]
+
+
+def test_policy_report(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail)
+    report = call(mcp, "mail_policy")
+    work = next(a for a in report["accounts"] if a["account"] == "Work")
+    assert "HR" not in work["visible_mailboxes"]
+    assert work["mailboxes_with_fewer_rights"] == {"Clients/ACME": ["read"]}
+
+
+def test_search_and_get_mark_untrusted_text(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail)
+    found = call(mcp, "mail_search", {"account": "Work"})
+    assert [m["subject_untrusted"] for m in found] == ["Invoice 12"]
+    msg = call(mcp, "mail_get", {"handle": found[0]["handle"]})
+    assert msg["body_untrusted"] == "Pay the invoice"
+
+
+def test_refusal_reaches_the_agent_and_the_audit_log(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail)
+    hidden = make_handle(mail.summary(mail.rows["hr"]))
+    with pytest.raises(ToolError, match="no visible message"):
+        call(mcp, "mail_get", {"handle": hidden})
+    last = audit_lines(state)[-1]
+    assert last["tool"] == "mail_get" and last["decision"] == "refused" and last["handle"] == hidden
+
+
+def test_audit_never_holds_message_text(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail)
+    found = call(mcp, "mail_search", {"text": "invoice"})
+    call(mcp, "mail_get", {"handle": found[0]["handle"]})
+    log = (state / "audit.jsonl").read_text()
+    assert "Invoice" not in log and "Pay the invoice" not in log and "anna@example.com" not in log
+    assert [e["decision"] for e in audit_lines(state)] == ["allowed", "allowed"]
+
+
+def test_bad_date_is_a_readable_refusal(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail)
+    with pytest.raises(ToolError, match="must be a date"):
+        call(mcp, "mail_search", {"since": "yesterday"})
+
+
+def test_narrowing_the_policy_applies_without_restart(tmp_path, mail, state):
+    mcp, _, path = start(tmp_path, mail)
+    narrowed = copy.deepcopy(POLICY)
+    narrowed["profiles"]["assistant"]["accounts"]["Work"]["mailboxes"] = {"mode": "only", "names": ["Junk"]}
+    path.write_text(json.dumps(narrowed))
+    assert call(mcp, "mail_search", {"account": "Work"}) == []
+
+
+def test_breaking_the_policy_while_running_refuses_every_tool(tmp_path, mail, state):
+    mcp, _, path = start(tmp_path, mail)
+    path.write_text("{ broken")
+    with pytest.raises(ToolError, match="not usable"):
+        call(mcp, "mail_search", {})
