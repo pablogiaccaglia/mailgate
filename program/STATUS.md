@@ -54,8 +54,8 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | # | Step | State | Evidence |
 |---|---|---|---|
 | 1.1 | Policy schema, loader and evaluator, fail closed; decisions stored as fixture vectors in `tests/vectors/` | todo | |
-| 1.2 | Gate and message handles | todo | |
-| 1.3 | Backend interface and the in-memory fake | todo | |
+| 1.2 | Gate and message handles | done | `src/mailgate/gate.py`: visible accounts (pinned identifiers), mailboxes, scoped search with paging, handles `m1-<row>-<gid>` re-checked on every use and followed by gid when the row changes, threads; a hidden and a missing message get the same refusal. Weakening the every-mailbox rule makes 4 tests fail |
+| 1.3 | Backend interface and the in-memory fake | done | `src/mailgate/backend.py`, `tests/fake_mail.py`; 90 tests pass |
 | 1.4 | Script backend: accounts and mailboxes | todo | |
 | 1.5 | Search and listing inside the scope, with paging | todo | |
 | 1.6 | Message read and the sanitiser | todo | |

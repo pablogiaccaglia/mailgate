@@ -1,0 +1,161 @@
+"""An in-memory Mail for tests. It follows the same rules as the real backend: a message matches a query only
+when every mailbox it belongs to is in the scope of its account."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+
+from mailgate.backend import Account, Attachment, Mailbox, MailError, Message, Query, Summary
+
+T0 = datetime(2026, 11, 1, 9, 0, 0)
+
+
+@dataclass
+class FakeMessage:
+    summary: Summary
+    to: tuple[str, ...] = ()
+    cc: tuple[str, ...] = ()
+    text: str = ""
+    attachments: tuple[Attachment, ...] = ()
+
+
+@dataclass
+class FakeMail:
+    accounts_: list[Account] = field(default_factory=list)
+    mailboxes_: list[Mailbox] = field(default_factory=list)
+    messages_: dict[int, FakeMessage] = field(default_factory=dict)
+    calls: list[str] = field(default_factory=list)
+    _next_row: int = 1000
+
+    # building ---------------------------------------------------------------------------------------------------
+    def add_account(self, name: str, kind: str = "imap", uuid: str | None = None, addresses=()) -> Account:
+        acct = Account(name, uuid or f"6F1C2A3B-0000-4000-8000-{len(self.accounts_) + 1:012d}", kind, tuple(addresses))
+        self.accounts_.append(acct)
+        return acct
+
+    def add_mailbox(self, account: str, path: str, all_mail: bool = False) -> None:
+        self.mailboxes_.append(Mailbox(account, path, all_mail=all_mail))
+
+    def add_message(
+        self,
+        account: str,
+        mailboxes: tuple[str, ...],
+        subject: str = "Hello",
+        sender: str = "anna@example.com",
+        text: str = "Body",
+        days: int = 0,
+        read: bool = False,
+        flagged: bool = False,
+        gid: int | None = None,
+        conversation: int | None = None,
+        attachments: tuple[Attachment, ...] = (),
+        to: tuple[str, ...] = ("me@example.com",),
+    ) -> int:
+        self._next_row += 1
+        row = self._next_row
+        summary = Summary(
+            row=row,
+            gid=gid if gid is not None else row * 10,
+            account=account,
+            mailboxes=tuple(mailboxes),
+            subject=subject,
+            sender_name=sender.split("@")[0].title(),
+            sender_address=sender,
+            date_received=T0 + timedelta(days=days),
+            read=read,
+            flagged=flagged,
+            has_attachments=bool(attachments),
+            conversation=conversation if conversation is not None else row,
+        )
+        self.messages_[row] = FakeMessage(summary, to=to, text=text, attachments=attachments)
+        return row
+
+    def move_row(self, row: int, new_row: int) -> None:
+        """Simulate a move that gives the message a new row, as IMAP servers other than Gmail may."""
+        msg = self.messages_.pop(row)
+        msg.summary = replace(msg.summary, row=new_row)
+        self.messages_[new_row] = msg
+
+    # Backend ----------------------------------------------------------------------------------------------------
+    def accounts(self) -> list[Account]:
+        self.calls.append("accounts")
+        return list(self.accounts_)
+
+    def mailboxes(self, account: str) -> list[Mailbox]:
+        self.calls.append(f"mailboxes:{account}")
+        out = []
+        for mb in self.mailboxes_:
+            if mb.account != account:
+                continue
+            members = [
+                m for m in self.messages_.values()
+                if m.summary.account == account and mb.path in m.summary.mailboxes
+            ]
+            out.append(replace(mb, total=len(members), unread=sum(not m.summary.read for m in members)))
+        return out
+
+    def search(self, query: Query) -> list[Summary]:
+        self.calls.append("search")
+        hits = []
+        for m in self.messages_.values():
+            s = m.summary
+            visible = query.scope.get(s.account)
+            if visible is None or not s.mailboxes or not set(s.mailboxes) <= visible:
+                continue
+            if query.mailbox and (s.account != query.mailbox[0] or query.mailbox[1] not in s.mailboxes):
+                continue
+            if query.text and not any(query.text.lower() in f.lower() for f in (s.subject, s.sender_address, m.text)):
+                continue
+            if query.sender and query.sender.lower() not in s.sender_address.lower():
+                continue
+            if query.subject and query.subject.lower() not in s.subject.lower():
+                continue
+            if query.recipient and not any(query.recipient.lower() in r.lower() for r in m.to + m.cc):
+                continue
+            if query.since and s.date_received and s.date_received < query.since:
+                continue
+            if query.before and s.date_received and s.date_received >= query.before:
+                continue
+            if query.unread is not None and s.read == query.unread:
+                continue
+            if query.flagged is not None and s.flagged != query.flagged:
+                continue
+            if query.has_attachments is not None and s.has_attachments != query.has_attachments:
+                continue
+            if query.conversation is not None and s.conversation != query.conversation:
+                continue
+            hits.append(s)
+        hits.sort(key=lambda s: (s.date_received, s.row), reverse=not query.oldest_first)
+        return hits[query.offset : query.offset + query.limit]
+
+    def summary(self, row: int) -> Summary | None:
+        self.calls.append(f"summary:{row}")
+        m = self.messages_.get(row)
+        return m.summary if m else None
+
+    def rows_for_gid(self, gid: int, account: str) -> list[int]:
+        return [r for r, m in self.messages_.items() if m.summary.gid == gid and m.summary.account == account]
+
+    def message(self, row: int, max_chars: int) -> Message:
+        self.calls.append(f"message:{row}")
+        m = self.messages_.get(row)
+        if m is None:
+            raise MailError("the message no longer exists")
+        return Message(m.summary, m.to, m.cc, m.text[:max_chars], m.attachments)
+
+
+def sample_mail() -> FakeMail:
+    """Two IMAP accounts and one Gmail account, with messages placed to exercise every visibility rule."""
+    mail = FakeMail()
+    mail.add_account("Work", addresses=("me@example.com",))
+    mail.add_account("Personal", kind="icloud", addresses=("me@example.org",))
+    mail.add_account("Gmail", kind="gmail", addresses=("me@example.net",))
+    for path in ("INBOX", "Sent Messages", "Junk", "HR", "Clients", "Clients/ACME"):
+        mail.add_mailbox("Work", path)
+    for path in ("INBOX", "Family"):
+        mail.add_mailbox("Personal", path)
+    for path in ("INBOX", "Medical"):
+        mail.add_mailbox("Gmail", path)
+    mail.add_mailbox("Gmail", "[Gmail]/All Mail", all_mail=True)
+    return mail

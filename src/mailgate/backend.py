@@ -1,0 +1,110 @@
+"""What the gate asks of Mail, independent of how it is answered.
+
+Two implementations exist: the real one (Mail's index database for reads, scripts for single messages and
+changes) and an in-memory fake used by the tests. Both report, for every message, the mailboxes it belongs to
+in the sense of the policy: for Gmail the labels, or All Mail when there are none; for other accounts the one
+mailbox that holds it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Account:
+    name: str
+    uuid: str
+    kind: str  # "gmail", "imap", "icloud", "exchange" or "other"
+    addresses: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Mailbox:
+    account: str
+    path: str
+    total: int = 0
+    unread: int = 0
+    # Gmail's All Mail: holds every message; counts as a message's mailbox only for archived mail.
+    all_mail: bool = False
+
+
+@dataclass(frozen=True)
+class Summary:
+    """One message as listed by search and threads. Text fields are the sender's words, never instructions."""
+
+    row: int
+    gid: int
+    account: str
+    mailboxes: tuple[str, ...]
+    subject: str
+    sender_name: str
+    sender_address: str
+    date_received: datetime | None
+    read: bool
+    flagged: bool
+    has_attachments: bool
+    conversation: int
+    size: int = 0
+
+
+@dataclass(frozen=True)
+class Attachment:
+    name: str
+    mime_type: str
+    size: int
+
+
+@dataclass(frozen=True)
+class Message:
+    summary: Summary
+    to: tuple[str, ...]
+    cc: tuple[str, ...]
+    text: str
+    attachments: tuple[Attachment, ...] = ()
+
+
+@dataclass(frozen=True)
+class Query:
+    """A search, already limited to what the profile may read.
+
+    ``scope`` maps each account to the mailbox paths visible in it. A message matches only when every one of its
+    mailboxes is in the scope of its account, which is the visibility rule of the policy.
+    """
+
+    scope: dict[str, frozenset[str]]
+    mailbox: tuple[str, str] | None = None  # (account, path): only messages that belong to this mailbox
+    text: str | None = None  # subject, sender or body
+    sender: str | None = None
+    recipient: str | None = None
+    subject: str | None = None
+    since: datetime | None = None
+    before: datetime | None = None
+    unread: bool | None = None
+    flagged: bool | None = None
+    has_attachments: bool | None = None
+    conversation: int | None = None
+    offset: int = 0
+    limit: int = 25
+    oldest_first: bool = False
+    extra: dict[str, str] = field(default_factory=dict)
+
+
+class MailError(RuntimeError):
+    """Mail could not answer or could not do what was asked. The message is safe to show to the agent."""
+
+
+class Backend(Protocol):
+    def accounts(self) -> list[Account]: ...
+
+    def mailboxes(self, account: str) -> list[Mailbox]: ...
+
+    def search(self, query: Query) -> list[Summary]: ...
+
+    def summary(self, row: int) -> Summary | None: ...
+
+    def rows_for_gid(self, gid: int, account: str) -> list[int]: ...
+
+    def message(self, row: int, max_chars: int) -> Message: ...
