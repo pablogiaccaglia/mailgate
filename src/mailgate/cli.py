@@ -373,7 +373,7 @@ def cmd_settings(args) -> int:
     server, url = serve(app, open_browser=not args.no_browser)
     print("The settings page is open in your browser. If it did not open, visit this address on this Mac:")
     print(f"  {url}")
-    print("Close this window or press Control-C when you are done.")
+    print("Close this window or press Control-C when you are done.", flush=True)
     try:
         while True:
             time.sleep(3600)

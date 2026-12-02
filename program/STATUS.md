@@ -11,7 +11,7 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 Phases 1 to 3 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
 moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
 is checked on the real Mail of the development Mac, changes only on the test account. Sending behind a confirmation
-dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension. Changes are now
+dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension, and the settings page (phase 5) works. Changes are now
 checked live on both a Gmail and an IMAP (Aruba) account; drafts and sends use a visible compose window, which
 saves on Aruba and leaves nothing open in Mail. Sending was checked live on both accounts with Pablo clicking the dialogs.
 
@@ -104,9 +104,9 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 5.1 | Local page opened by `mailgate settings`: accounts and mailboxes, preset per account and profile, send mode and recipients, recent activity | todo | |
-| 5.2 | A change that widens access asks for confirmation in a native dialog before it is saved | todo | |
-| 5.3 | Check the screen in the browser, screenshots in the docs | todo | |
+| 5.1 | Local page opened by `mailgate settings`: accounts and mailboxes, preset per account and profile, send mode and recipients, recent activity | done | `settings.py`, `settings.html`; 127.0.0.1 at a random port, a key per launch, Host and Origin checked; tests over HTTP |
+| 5.2 | A change that widens access asks for confirmation in a native dialog before it is saved | done | `policy.widenings` (10 tests); a widening save shows the list in a dialog and writes only after Save; narrowing saves at once |
+| 5.3 | Check the screen in the browser, screenshots in the docs | doing | Rendered with headless Chrome against a copy of the real policy: the six accounts, presets, mailbox counts, send mode, folder and activity show correctly. The Chrome extension could not open a 127.0.0.1 address (error page), so clicking through the page and the save dialog in a real browser is still to do, with Pablo. `install.sh` now creates a double-click launcher `~/Applications/mailgate Settings.command` |
 
 ### Phase 6: fast reads (only if step 0.2 shows script reads are too slow)
 

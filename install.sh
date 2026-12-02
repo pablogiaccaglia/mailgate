@@ -33,6 +33,13 @@ if command -v claude >/dev/null 2>&1; then mailgate install claude-code --scope 
 if command -v codex >/dev/null 2>&1; then mailgate install codex || true; fi
 if [ -d "/Applications/Claude.app" ]; then mailgate install claude-desktop || true; fi
 
+# A launcher people can double-click to open the settings page later.
+mkdir -p "$HOME/Applications"
+LAUNCHER="$HOME/Applications/mailgate Settings.command"
+printf '#!/bin/bash\nexec "%s/mailgate" settings\n' "$BIN" > "$LAUNCHER"
+chmod +x "$LAUNCHER"
+echo "To change these choices later, double-click 'mailgate Settings' in your Applications folder (in your home folder)."
+
 echo
 echo "Step 3 of 3: check."
 mailgate doctor || true
