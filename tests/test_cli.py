@@ -1,0 +1,99 @@
+import json
+import stat
+
+import pytest
+
+import mailgate.cli as cli
+from mailgate.policy import PolicyError, load_policy
+
+UUID_A = "6F1C2A3B-0000-4000-8000-000000000001"
+UUID_B = "6F1C2A3B-0000-4000-8000-000000000002"
+
+
+def test_build_policy_from_presets():
+    data = cli.build_policy({"Work": "assistant", "Home": "read_only", "Old": "none"},
+                            {"Work": UUID_A, "Home": UUID_B, "Old": UUID_A}, "confirm", "~/Downloads/mailgate")
+    assert set(data["accounts"]) == {"Work", "Home"}
+    assert data["accounts"]["Work"]["uuid"] == UUID_A
+    assert data["profiles"]["default"]["accounts"]["Home"]["capabilities"] == ["read"]
+    assert "send" not in data["profiles"]["default"] and data["save_folder"] == "~/Downloads/mailgate"
+
+
+def test_full_preset_turns_on_confirmed_sending():
+    data = cli.build_policy({"Work": "full"}, {"Work": UUID_A}, "confirm", None)
+    assert data["profiles"]["default"]["send"] == {"mode": "confirm"}
+
+
+def test_build_policy_refuses_an_empty_policy():
+    with pytest.raises(PolicyError, match="no account"):
+        cli.build_policy({"Work": "none"}, {"Work": UUID_A}, "confirm", None)
+
+
+def test_write_policy_is_private_and_valid(tmp_path):
+    path = tmp_path / "cfg" / "policy.json"
+    cli.write_policy(cli.build_policy({"Work": "read_only"}, {"Work": UUID_A}, "confirm", None), path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert load_policy(path).default_profile == "default"
+
+
+def test_write_policy_refuses_an_invalid_policy_and_keeps_the_old_file(tmp_path):
+    path = tmp_path / "policy.json"
+    path.write_text("old")
+    with pytest.raises(PolicyError):
+        cli.write_policy({"version": 1}, path)
+    assert path.read_text() == "old"
+    assert [p.name for p in tmp_path.iterdir()] == ["policy.json"]
+
+
+def test_policy_show_prints_a_table(tmp_path, capsys):
+    path = tmp_path / "policy.json"
+    cli.write_policy(cli.build_policy({"Work": "assistant"}, {"Work": UUID_A}, "confirm", "/tmp/x"), path)
+    assert cli.main(["--policy", str(path), "policy", "show"]) == 0
+    out = capsys.readouterr().out
+    assert "Profile default (default): sending is draft only" in out
+    assert "read, save, flag, organize, draft" in out and "all" in out
+
+
+def test_policy_check_reports_a_broken_file(tmp_path, capsys):
+    path = tmp_path / "policy.json"
+    path.write_text("{")
+    assert cli.main(["--policy", str(path), "policy", "check"]) == 1
+    assert "not valid JSON" in capsys.readouterr().out
+
+
+def test_install_codex_appends_one_block(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "server_command", lambda: ["/opt/mailgate/bin/mailgate-mcp"])
+    config = tmp_path / "config.toml"
+    config.write_text('model = "x"\n')
+    assert cli.main(["install", "codex", "--config", str(config), "--profile", "reader"]) == 0
+    text = config.read_text()
+    assert text.startswith('model = "x"\n') and "[mcp_servers.mailgate]" in text
+    assert 'args = ["--profile", "reader"]' in text
+    cli.main(["install", "codex", "--config", str(config)])
+    assert config.read_text().count("[mcp_servers.mailgate]") == 1
+
+
+def test_install_codex_dry_run_changes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "server_command", lambda: ["/opt/mailgate/bin/mailgate-mcp"])
+    config = tmp_path / "config.toml"
+    cli.main(["install", "codex", "--config", str(config), "--dry-run"])
+    assert not config.exists()
+
+
+def test_install_claude_desktop_keeps_other_servers(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "server_command", lambda: ["/opt/mailgate/bin/mailgate-mcp"])
+    config = tmp_path / "claude_desktop_config.json"
+    config.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}))
+    assert cli.main(["install", "claude-desktop", "--config", str(config)]) == 0
+    data = json.loads(config.read_text())
+    assert data["theme"] == "dark" and data["mcpServers"]["other"] == {"command": "x"}
+    assert data["mcpServers"]["mailgate"] == {"command": "/opt/mailgate/bin/mailgate-mcp", "args": []}
+
+
+def test_log_prints_the_audit_lines(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "STATE_DIR", tmp_path)
+    (tmp_path / "audit.jsonl").write_text(json.dumps(
+        {"time_utc": "2026-12-02T18:00:00+01:00", "profile": "p", "tool": "mail_get", "decision": "refused",
+         "reason": "no visible message"}) + "\n")
+    cli.main(["log"])
+    assert "mail_get" in capsys.readouterr().out

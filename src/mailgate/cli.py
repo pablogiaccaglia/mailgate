@@ -1,0 +1,410 @@
+"""The ``mailgate`` command: set up the policy, check the Mac, install the server in agent clients, read the log.
+
+    mailgate setup                 ask, account by account, what agents may do, and write the policy
+    mailgate policy show           print the policy as a table
+    mailgate policy check          validate the policy file
+    mailgate doctor                check Mail, permissions, the policy and the clients, and say what is protected
+    mailgate install CLIENT        register the server in claude-code, codex or claude-desktop
+    mailgate log [-n N]            show the last calls from the audit log
+    mailgate undo [--last N]       put back the last marks (and moves outside Gmail)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from . import journal
+from .policy import CAPABILITIES, PRESETS, PolicyError, default_path, load_policy, parse_policy
+from .scripts import STATE_DIR, run_script
+
+PRESET_LABELS = {
+    "none": "not visible to agents",
+    "read_only": "read only",
+    "read_and_draft": "read and write drafts",
+    "assistant": "read, mark, organise, draft, save attachments",
+    "full": "everything, sending and Trash after your confirmation",
+}
+
+
+def server_command() -> list[str]:
+    """How a client starts the server: the installed ``mailgate-mcp`` next to this Python, else through uv."""
+    local = Path(sys.executable).with_name("mailgate-mcp")
+    if local.exists():
+        return [str(local)]
+    found = shutil.which("mailgate-mcp")
+    return [found] if found else ["uvx", "--from", "mailgate", "mailgate-mcp"]
+
+
+# policy files ---------------------------------------------------------------------------------------------------
+def write_policy(data: dict, path: Path) -> None:
+    """Validate, then write atomically with mode 600 (a failed write leaves the old file in place)."""
+    parse_policy(data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".policy.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def build_policy(choices: dict[str, str], uuids: dict[str, str], send_mode: str, save_folder: str | None) -> dict:
+    accounts, grants = {}, {}
+    for name, preset in choices.items():
+        if preset == "none":
+            continue
+        caps = list(PRESETS[preset])
+        accounts[name] = {"uuid": uuids[name], "max": caps} if uuids.get(name) else {"max": caps}
+        grants[name] = {"capabilities": caps}
+    if not accounts:
+        raise PolicyError("no account was given to agents; the policy would be empty")
+    profile: dict = {"accounts": grants}
+    if any(p == "full" for p in choices.values()):
+        profile["send"] = {"mode": send_mode}
+    data = {"version": 1, "accounts": accounts, "default_profile": "default", "profiles": {"default": profile}}
+    if save_folder and any("save" in PRESETS[p] for p in choices.values() if p != "none"):
+        data["save_folder"] = save_folder
+    return data
+
+
+def cmd_setup(args) -> int:
+    path = Path(args.policy)
+    accounts = run_script("accounts.js")
+    if not accounts:
+        print("Mail has no accounts.")
+        return 1
+    uuids = {a["name"]: str(a["id"]).upper() for a in accounts}
+    given = dict(item.split("=", 1) for item in args.account or [])
+    unknown = [n for n in given if n not in uuids]
+    if unknown:
+        print(f"Mail has no account named {unknown[0]!r}. Accounts: {', '.join(uuids)}")
+        return 1
+    choices: dict[str, str] = {}
+    keys = list(PRESET_LABELS)
+    for name in uuids:
+        if name in given:
+            choices[name] = given[name]
+            continue
+        if args.yes:
+            choices[name] = "none"
+            continue
+        print(f"\nAccount {name}: what may AI agents do?")
+        for i, key in enumerate(keys, 1):
+            print(f"  {i}. {PRESET_LABELS[key]}")
+        answer = input("Choose a number [1]: ").strip() or "1"
+        if not answer.isdigit() or not 1 <= int(answer) <= len(keys):
+            print("Not a choice; the account stays not visible.")
+            answer = "1"
+        choices[name] = keys[int(answer) - 1]
+    bad = [p for p in choices.values() if p not in PRESET_LABELS]
+    if bad:
+        print(f"Unknown preset {bad[0]!r}. Presets: {', '.join(PRESET_LABELS)}")
+        return 1
+    data = build_policy(choices, uuids, "confirm", args.save_folder)
+    if path.exists() and not args.yes:
+        if input(f"\n{path} exists. Replace it? [y/N]: ").strip().lower() != "y":
+            print("Nothing written.")
+            return 1
+    write_policy(data, path)
+    print(f"\nPolicy written to {path}.")
+    print_policy(load_policy(path))
+    return 0
+
+
+def print_policy(policy) -> None:
+    for profile in policy.profiles.values():
+        marker = " (default)" if profile.name == policy.default_profile else ""
+        print(f"\nProfile {profile.name}{marker}: sending is {profile.send.mode.replace('_', ' ')}")
+        if profile.send.recipients:
+            print(f"  send without asking to: {', '.join(profile.send.recipients)}")
+        width = max((len(n) for n in profile.accounts), default=7)
+        print(f"  {'Account'.ljust(width)}  Capabilities                                  Mailboxes")
+        for name, grant in profile.accounts.items():
+            caps = ", ".join(c for c in CAPABILITIES if c in grant.capabilities)
+            rule = grant.mailboxes
+            boxes = "all" if rule.mode == "all_except" and not rule.names else (
+                f"all except {', '.join(rule.names)}" if rule.mode == "all_except" else f"only {', '.join(rule.names)}")
+            print(f"  {name.ljust(width)}  {caps.ljust(44)}  {boxes}")
+            for path, override in grant.overrides.items():
+                print(f"  {''.ljust(width)}    {path}: {', '.join(c for c in CAPABILITIES if c in override)}")
+    if policy.save_folder:
+        print(f"\nAttachments are saved into {policy.save_folder}")
+
+
+def cmd_policy(args) -> int:
+    try:
+        policy = load_policy(Path(args.policy))
+    except PolicyError as exc:
+        print(f"The policy cannot be used: {exc}")
+        return 1
+    if args.action == "check":
+        print("The policy is valid.")
+        return 0
+    print_policy(policy)
+    return 0
+
+
+# doctor ---------------------------------------------------------------------------------------------------------
+def _tcc_mail_controllers() -> list[str] | None:
+    db = Path.home() / "Library/Application Support/com.apple.TCC/TCC.db"
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        rows = con.execute(
+            "select client from access where service = 'kTCCServiceAppleEvents' and "
+            "indirect_object_identifier = 'com.apple.mail' and auth_value = 2"
+        ).fetchall()
+    except sqlite3.Error:
+        return None
+    return sorted({r[0] for r in rows})
+
+
+def _claude_code_registered() -> str | None:
+    try:
+        res = subprocess.run(["claude", "mcp", "get", "mailgate"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if res.returncode != 0:
+        return None
+    for line in res.stdout.splitlines():
+        if line.strip().startswith("Scope:"):
+            return line.split(":", 1)[1].strip()
+    return "registered"
+
+
+def _codex_config() -> Path:
+    return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "config.toml"
+
+
+def _desktop_config() -> Path:
+    return Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"
+
+
+def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
+    """(state, check, detail) rows; state is ok, warn or fail."""
+    rows: list[tuple[str, str, str]] = []
+    try:
+        policy = load_policy(policy_path)
+        rows.append(("ok", "policy", f"{policy_path} is valid ({len(policy.profiles)} profile(s))"))
+    except PolicyError as exc:
+        policy = None
+        rows.append(("fail", "policy", str(exc)))
+    try:
+        accounts = run_script("accounts.js")
+        rows.append(("ok", "Mail scripting", f"Mail answered with {len(accounts)} account(s)"))
+        names = {a["name"]: str(a["id"]).upper() for a in accounts}
+        if policy is not None:
+            for name, ceiling in policy.accounts.items():
+                if name not in names:
+                    rows.append(("warn", "policy account", f"{name!r} is in the policy but not in Mail"))
+                elif ceiling.uuid and ceiling.uuid != names[name]:
+                    rows.append(("fail", "policy account", f"{name!r} in Mail is not the account the policy pinned"))
+    except Exception as exc:  # noqa: BLE001 - doctor reports every failure as a row
+        rows.append(("fail", "Mail scripting", f"{exc}"))
+    try:
+        from .index import IndexReader
+
+        IndexReader()
+        rows.append(("ok", "Full Disk Access", "Mail's index is readable from this program"))
+    except Exception as exc:  # noqa: BLE001
+        rows.append(("fail", "Full Disk Access", f"{exc}"))
+    controllers = _tcc_mail_controllers()
+    if controllers is None:
+        rows.append(("warn", "Mail automation", "cannot read macOS's privacy records (needs Full Disk Access)"))
+    else:
+        terminals = [c for c in controllers if any(t in c.lower() for t in ("terminal", "warp", "iterm", "ghostty"))]
+        rows.append(("ok", "Mail automation", f"apps allowed to control Mail: {', '.join(controllers) or 'none'}"))
+        if terminals:
+            rows.append(("warn", "terminal agents",
+                         f"{', '.join(terminals)} may control Mail, so a terminal agent (Claude Code, Codex) can"
+                         " run its own scripts against Mail outside mailgate: mailgate stops mistakes there, not a"
+                         " determined agent"))
+    settings = Path.home() / ".claude/settings.json"
+    if settings.exists() and '"apple-mail@' in settings.read_text(errors="ignore"):
+        rows.append(("warn", "other mail tools",
+                     "Claude Code still has the apple-mail plugin, which ignores the policy"))
+    codex = _codex_config()
+    if codex.exists():
+        text = codex.read_text(errors="ignore")
+        if "apple-mail@" in text:
+            rows.append(("warn", "other mail tools", "Codex still has the apple-mail plugin, which ignores the policy"))
+        rows.append(("ok" if "[mcp_servers.mailgate]" in text else "warn", "Codex",
+                     "mailgate is registered" if "[mcp_servers.mailgate]" in text else "mailgate is not registered"))
+    scope = _claude_code_registered()
+    rows.append(("ok" if scope else "warn", "Claude Code",
+                 f"mailgate is registered ({scope})" if scope else "mailgate is not registered for this folder"))
+    desktop = _desktop_config()
+    if desktop.exists():
+        try:
+            servers = json.loads(desktop.read_text()).get("mcpServers", {})
+        except json.JSONDecodeError:
+            servers = {}
+        rows.append(("ok" if "mailgate" in servers else "warn", "Claude desktop app",
+                     "mailgate is registered" if "mailgate" in servers else "mailgate is not registered"))
+    return rows
+
+
+def cmd_doctor(args) -> int:
+    rows = doctor_report(Path(args.policy))
+    marks = {"ok": "ok  ", "warn": "note", "fail": "FAIL"}
+    for state, check, detail in rows:
+        print(f"[{marks[state]}] {check}: {detail}")
+    return 1 if any(state == "fail" for state, _, _ in rows) else 0
+
+
+# install --------------------------------------------------------------------------------------------------------
+def codex_block(command: list[str], profile: str | None) -> str:
+    args = command[1:] + (["--profile", profile] if profile else [])
+    lines = ["[mcp_servers.mailgate]", f"command = {json.dumps(command[0])}"]
+    if args:
+        lines.append(f"args = {json.dumps(args)}")
+    lines.append("startup_timeout_sec = 30")
+    return "\n".join(lines) + "\n"
+
+
+def cmd_install(args) -> int:
+    command = server_command()
+    full = command + (["--profile", args.profile] if args.profile else [])
+    if args.client == "claude-code":
+        cmd = ["claude", "mcp", "add", "--scope", args.scope, "mailgate", "--", *full]
+        print("Runs:", " ".join(cmd))
+        if args.dry_run:
+            return 0
+        return subprocess.run(cmd).returncode
+    if args.client == "codex":
+        path = Path(args.config) if args.config else _codex_config()
+        text = path.read_text() if path.exists() else ""
+        if "[mcp_servers.mailgate]" in text:
+            print(f"{path} already registers mailgate; edit or remove that block to change it.")
+            return 0
+        block = codex_block(command, args.profile)
+        print(f"Adds to {path}:\n\n{block}")
+        if args.dry_run:
+            return 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(("\n" if text and not text.endswith("\n\n") else "") + block)
+        return 0
+    if args.client == "claude-desktop":
+        path = Path(args.config) if args.config else _desktop_config()
+        data = json.loads(path.read_text()) if path.exists() else {}
+        servers = data.setdefault("mcpServers", {})
+        if "mailgate" in servers and not args.replace:
+            print(f"{path} already registers mailgate; pass --replace to overwrite it.")
+            return 0
+        servers["mailgate"] = {"command": full[0], "args": full[1:]}
+        print(f"Sets mcpServers.mailgate in {path} to {json.dumps(servers['mailgate'])}")
+        if args.dry_run:
+            return 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n")
+        print("Restart the Claude app to load it. The Claude app needs Full Disk Access (System Settings, Privacy &"
+              " Security) to read Mail's index; every extension inside the app then shares that access.")
+        return 0
+    return 1
+
+
+# log and undo ---------------------------------------------------------------------------------------------------
+def cmd_log(args) -> int:
+    path = STATE_DIR / "audit.jsonl"
+    if not path.exists():
+        print("No calls logged yet.")
+        return 0
+    for line in path.read_text(encoding="utf-8").splitlines()[-args.n:]:
+        e = json.loads(line)
+        extra = e.get("reason") or (f"{e['count']} result(s)" if e.get("count") is not None else "")
+        print(f"{e['time_utc']}  {e.get('profile') or 'default':10}  {e['tool']:22} {e['decision']:8} {extra}")
+    return 0
+
+
+def cmd_undo(args) -> int:
+    from .applemail import AppleMail
+
+    backend = AppleMail()
+    done = 0
+    for change in journal.changes():
+        if done >= args.last:
+            break
+        if change.get("outcome") not in ("done", "moved") or change.get("undone"):
+            continue
+        before = change.get("before") or {}
+        account, row = change.get("account"), change.get("row")
+        if change["action"] == "mark":
+            read = before.get("read") if change.get("read") is not None else None
+            flagged = before.get("flagged") if change.get("flagged") is not None else None
+            print(f"Putting back read={read} flagged={flagged} on message {row} in {account}")
+            if not args.dry_run:
+                backend.mark(account, row, read, flagged)
+                journal.after(change["change"], "undone", None, undone=True)
+            done += 1
+        elif change["action"] == "move":
+            target_row = change.get("new_row") or row
+            print(f"Moving message {target_row} in {account} back from {change['target']} to {change['source']}")
+            if not args.dry_run:
+                backend.move(account, target_row, change["target"], change["source"])
+                journal.after(change["change"], "undone", None, undone=True)
+            done += 1
+    if done == 0:
+        print("Nothing to undo: only marks and completed moves can be put back.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="mailgate", description="Policy-limited access to Apple Mail for AI agents")
+    parser.add_argument("--policy", default=str(Path(os.environ.get("MAILGATE_POLICY", default_path()))))
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("setup", help="choose what agents may do in each account and write the policy")
+    p.add_argument("--account", action="append", metavar="NAME=PRESET", help=f"presets: {', '.join(PRESET_LABELS)}")
+    p.add_argument("--save-folder", default=str(Path.home() / "Downloads" / "mailgate"))
+    p.add_argument("--yes", action="store_true", help="do not ask; accounts not given stay hidden")
+    p.set_defaults(fn=cmd_setup)
+
+    p = sub.add_parser("policy", help="show or check the policy")
+    p.add_argument("action", choices=["show", "check"])
+    p.set_defaults(fn=cmd_policy)
+
+    p = sub.add_parser("doctor", help="check Mail, permissions, the policy and the clients")
+    p.set_defaults(fn=cmd_doctor)
+
+    p = sub.add_parser("install", help="register the server in an agent client")
+    p.add_argument("client", choices=["claude-code", "codex", "claude-desktop"])
+    p.add_argument("--profile")
+    p.add_argument("--scope", default="user", choices=["user", "local", "project"], help="claude-code only")
+    p.add_argument("--config", help="config file to edit (codex, claude-desktop)")
+    p.add_argument("--replace", action="store_true")
+    p.add_argument("--dry-run", action="store_true", help="print what would change and change nothing")
+    p.set_defaults(fn=cmd_install)
+
+    p = sub.add_parser("log", help="show the last calls")
+    p.add_argument("-n", type=int, default=30)
+    p.set_defaults(fn=cmd_log)
+
+    p = sub.add_parser("undo", help="put back the last marks and moves")
+    p.add_argument("--last", type=int, default=1)
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(fn=cmd_undo)
+
+    args = parser.parse_args(argv)
+    try:
+        return args.fn(args)
+    except PolicyError as exc:
+        print(f"The policy cannot be used: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

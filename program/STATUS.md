@@ -11,8 +11,8 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 Phases 1 to 3 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
 moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
 is checked on the real Mail of the development Mac, changes only on the test account. Sending behind a confirmation
-dialog and moving to Trash were checked live with Pablo clicking. Phase 4 (setup, doctor, installers for the three
-clients) is next.
+dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is under way: setup, policy show and doctor work;
+the installers are written and tested on temporary config files.
 
 ## Decisions
 
@@ -89,9 +89,9 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 4.1 | `mailgate setup` and `mailgate policy show` | todo | |
-| 4.2 | `mailgate doctor` | todo | |
-| 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | todo | |
+| 4.1 | `mailgate setup` and `mailgate policy show` | done | `cli.py`: setup asks per account for a preset (or takes `--account NAME=PRESET --yes`), pins Mail's account identifier, writes the policy atomically with mode 600 after validating it; `policy show` prints a table, `policy check` validates |
+| 4.2 | `mailgate doctor` | done | Run on the development Mac: policy, Mail scripting, Full Disk Access, which apps may control Mail (terminals flagged), the old apple-mail plugin in Claude Code and Codex, and registration in each client |
+| 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | doing | `install claude-code` (through `claude mcp add`), `install codex` (appends one `[mcp_servers.mailgate]` block), `install claude-desktop` (keeps other servers); tested on temporary config files and with `--dry-run`. Not yet run on Pablo's Codex or desktop config; the plugin and marketplace manifest is still to write |
 | 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | blocked | Pablo installs the Claude desktop app |
 | 4.5 | One-command installer for a Mac with nothing installed | todo | |
 
@@ -359,6 +359,8 @@ had the same value), so it identifies a message across mailboxes and accounts. H
   right address. Candidate explanations: Mail's state before the new sign-in, or the spike script's sender value.
   `mail_send` reports any mismatch, so a recurrence shows in its answer.
 - Live check of `mail_save_attachment` waits for a test message with an attachment (phase 3).
+- The live send of step 3.4 was seen in the test account's Sent (right From) but not in its inbox within two
+  minutes. Gmail may file self-addressed mail under Sent only; not checked further.
 
 - The large-inbox timings (step 0.2).
 - Whether a message id survives a move between mailboxes (step 0.3); handles depend on it.
