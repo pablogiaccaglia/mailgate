@@ -23,7 +23,7 @@ MAIL_ROOT = Path.home() / "Library" / "Mail"
 REQUIRED_COLUMNS: dict[str, set[str]] = {
     "messages": {
         "ROWID", "global_message_id", "sender", "subject", "summary", "date_received", "mailbox", "read",
-        "flagged", "deleted", "size", "conversation_id",
+        "flagged", "deleted", "size", "conversation_id", "flags",
     },
     "mailboxes": {"ROWID", "url", "total_count", "unread_count", "source"},
     "labels": {"message_id", "mailbox_id"},
@@ -35,6 +35,7 @@ REQUIRED_COLUMNS: dict[str, set[str]] = {
 }
 
 RECIPIENT_TO, RECIPIENT_CC = 0, 1
+DRAFT_FLAG = 64  # bit of messages.flags that Mail sets on drafts (checked on saved drafts, 2 Dec 2026)
 
 
 class IndexUnavailable(RuntimeError):
@@ -127,7 +128,7 @@ class IndexReader:
     _SUMMARY_SQL = """
         select m.ROWID, m.global_message_id, m.mailbox, s.subject, a.address, a.comment, m.date_received,
                m.read, m.flagged, m.conversation_id, m.size,
-               exists(select 1 from attachments t where t.message = m.ROWID)
+               exists(select 1 from attachments t where t.message = m.ROWID), m.flags
         from messages m
         left join subjects s on s.ROWID = m.subject
         left join addresses a on a.ROWID = m.sender
@@ -152,6 +153,9 @@ class IndexReader:
         )
         return self.db.execute(sql, [*params, limit, offset]).fetchall()
 
+    def newest_row(self) -> int:
+        return self.db.execute("select ifnull(max(ROWID), 0) from messages").fetchone()[0]
+
     def rows_for_gid(self, gid: int) -> list[int]:
         return [r for (r,) in self.db.execute("select ROWID from messages where global_message_id = ? and deleted = 0",
                                               (gid,))]
@@ -173,7 +177,7 @@ class IndexReader:
 
 
 def summary_from_row(raw, account: str, mailboxes: tuple[str, ...]) -> Summary:
-    row, gid, _mb, subject, address, name, date, read, flagged, conversation, size, has_att = raw
+    row, gid, _mb, subject, address, name, date, read, flagged, conversation, size, has_att, flags = raw
     return Summary(
         row=row,
         gid=gid,
@@ -188,6 +192,7 @@ def summary_from_row(raw, account: str, mailboxes: tuple[str, ...]) -> Summary:
         has_attachments=bool(has_att),
         conversation=conversation or 0,
         size=size or 0,
+        is_draft=bool((flags or 0) & DRAFT_FLAG),
     )
 
 
@@ -232,6 +237,8 @@ def build_filters(query: Query) -> tuple[list[str], list]:
     if query.has_attachments is not None:
         negate = "" if query.has_attachments else "not "
         where.append(negate + "exists(select 1 from attachments t where t.message = m.ROWID)")
+    if query.drafts is not None:
+        where.append(f"(m.flags & {DRAFT_FLAG}) {'!=' if query.drafts else '='} 0")
     if query.conversation is not None:
         where.append("m.conversation_id = ?")
         params.append(query.conversation)

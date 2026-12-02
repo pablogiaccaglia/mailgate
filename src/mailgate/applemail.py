@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .backend import Account, Mailbox, MailError, Message, Query, Summary
-from .index import IndexReader, MailboxRow, build_filters, summary_from_row
+from .index import IndexReader, MailboxRow, attachments_from_names, build_filters, summary_from_row
 from .sanitize import cap, parse_rfc822, read_emlx, tidy
 from .scripts import run_script
 
@@ -192,12 +192,43 @@ class AppleMail:
         file = self.message_file(box, row)
         if file is not None:
             parsed = parse_rfc822(read_emlx(file.read_bytes()))
-            return Message(summary, to or parsed.to, cc or parsed.cc, cap(parsed.text, max_chars), parsed.attachments)
+            attachments = parsed.attachments or attachments_from_names(self.index.attachment_names(row))
+            return Message(summary, to or parsed.to, cc or parsed.cc, cap(parsed.text, max_chars), attachments)
         result = run_script("message.js", summary.account, box.path, str(row))
         text = tidy(result.get("content") or "")
         return Message(
             summary, to or tuple(result.get("to") or ()), cc or tuple(result.get("cc") or ()), cap(text, max_chars)
         )
+
+    # changes ----------------------------------------------------------------------------------------------------
+    def script_mailbox(self, row: int) -> str:
+        """The mailbox path a script addresses this message through (for Gmail, All Mail)."""
+        raws = self.index.summaries("m.ROWID = ?", [row], limit=1)
+        if not raws:
+            raise MailError("the message no longer exists")
+        return self._load().boxes[raws[0][2]].path
+
+    def mark(self, account: str, row: int, read: bool | None, flagged: bool | None) -> None:
+        flag = {True: "1", False: "0", None: ""}
+        run_script("mark.js", account, self.script_mailbox(row), str(row), flag[read], flag[flagged],
+                   writes_account=account)
+
+    def move(self, account: str, row: int, via: str, target: str) -> None:
+        run_script("move.js", account, via, str(row), target, writes_account=account)
+
+    def create_mailbox(self, account: str, path: str) -> bool:
+        result = run_script("create_mailbox.applescript", account, path, writes_account=account)
+        self._layout = None
+        return bool(result.get("created"))
+
+    def save_draft(
+        self, account: str, sender: str, subject: str, body: str, to: list[str], cc: list[str], bcc: list[str]
+    ) -> None:
+        run_script("draft.applescript", sender, subject, body, "\n".join(to), "\n".join(cc), "\n".join(bcc),
+                   writes_account=account)
+
+    def newest_row(self) -> int:
+        return self.index.newest_row()
 
     def message_file(self, box: MailboxRow, row: int) -> Path | None:
         """Mail's file for a message: ``<account>/<a.mbox/b.mbox>/<store>/Data/<digits>/Messages/<row>.emlx``."""

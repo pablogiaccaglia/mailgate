@@ -61,10 +61,28 @@ def test_read_profile_registers_only_read_tools(tmp_path, mail, state):
     assert tool_names(mcp) == READ_TOOLS
 
 
-def test_read_tools_are_annotated_read_only(tmp_path, mail, state):
+def test_annotations_follow_what_a_tool_does(tmp_path, mail, state):
     mcp, _, _ = start(tmp_path, mail)
     for t in asyncio.run(mcp.list_tools()):
-        assert t.annotations.read_only_hint is True
+        assert t.annotations.read_only_hint is (t.name in READ_TOOLS or t.name == "mail_drafts"), t.name
+
+
+def test_assistant_profile_registers_change_tools(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail)
+    assert tool_names(mcp) == sorted(READ_TOOLS + [
+        "mail_create_mailbox", "mail_draft", "mail_draft_forward", "mail_draft_reply", "mail_drafts", "mail_mark",
+        "mail_move",
+    ])
+
+
+def test_change_tool_through_the_server(tmp_path, mail, state, monkeypatch):
+    import mailgate.scripts as scripts
+    monkeypatch.setattr(scripts, "STATE_DIR", state)
+    mcp, _, _ = start(tmp_path, mail)
+    found = call(mcp, "mail_search", {"account": "Work"})
+    out = call(mcp, "mail_mark", {"handles": [found[0]["handle"]], "read": True})
+    assert out[0]["outcome"] == "done"
+    assert audit_lines(state)[-1]["tool"] == "mail_mark"
 
 
 @pytest.mark.parametrize(

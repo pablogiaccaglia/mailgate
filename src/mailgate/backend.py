@@ -48,6 +48,7 @@ class Summary:
     has_attachments: bool
     conversation: int
     size: int = 0
+    is_draft: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ class Query:
     flagged: bool | None = None
     has_attachments: bool | None = None
     conversation: int | None = None
+    drafts: bool | None = None
     offset: int = 0
     limit: int = 25
     oldest_first: bool = False
@@ -108,3 +110,18 @@ class Backend(Protocol):
     def rows_for_gid(self, gid: int, account: str) -> list[int]: ...
 
     def message(self, row: int, max_chars: int) -> Message: ...
+
+    # changes; each returns once the script ran, and the caller re-reads the summary to see the outcome
+    def script_mailbox(self, row: int) -> str: ...
+
+    def mark(self, account: str, row: int, read: bool | None, flagged: bool | None) -> None: ...
+
+    def move(self, account: str, row: int, via: str, target: str) -> None: ...
+
+    def create_mailbox(self, account: str, path: str) -> bool: ...
+
+    def save_draft(
+        self, account: str, sender: str, subject: str, body: str, to: list[str], cc: list[str], bcc: list[str]
+    ) -> None: ...
+
+    def newest_row(self) -> int: ...

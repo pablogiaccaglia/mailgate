@@ -125,6 +125,8 @@ class FakeMail:
                 continue
             if query.conversation is not None and s.conversation != query.conversation:
                 continue
+            if query.drafts is not None and s.is_draft != query.drafts:
+                continue
             hits.append(s)
         hits.sort(key=lambda s: (s.date_received, s.row), reverse=not query.oldest_first)
         return hits[query.offset : query.offset + query.limit]
@@ -136,6 +138,47 @@ class FakeMail:
 
     def rows_for_gid(self, gid: int, account: str) -> list[int]:
         return [r for r, m in self.messages_.items() if m.summary.gid == gid and m.summary.account == account]
+
+    # changes ------------------------------------------------------------------------------------------------------
+    # gmail_keeps_source: simulate Gmail, where a scripted move added the target label and kept the source.
+    gmail_keeps_source: bool = False
+
+    def script_mailbox(self, row: int) -> str:
+        return self.messages_[row].summary.mailboxes[0]
+
+    def mark(self, account: str, row: int, read, flagged) -> None:
+        self.calls.append(f"mark:{row}")
+        m = self.messages_[row]
+        m.summary = replace(m.summary, read=m.summary.read if read is None else read,
+                            flagged=m.summary.flagged if flagged is None else flagged)
+
+    def move(self, account: str, row: int, via: str, target: str) -> None:
+        self.calls.append(f"move:{row}:{via}->{target}")
+        m = self.messages_[row]
+        boxes = list(m.summary.mailboxes)
+        if not self.gmail_keeps_source:
+            boxes.remove(via)
+        boxes.append(target)
+        m.summary = replace(m.summary, mailboxes=tuple(boxes))
+
+    def create_mailbox(self, account: str, path: str) -> bool:
+        self.calls.append(f"create:{account}:{path}")
+        if any(mb.account == account and mb.path == path for mb in self.mailboxes_):
+            return False
+        self.add_mailbox(account, path)
+        return True
+
+    def save_draft(self, account, sender, subject, body, to, cc, bcc) -> None:
+        self.calls.append(f"draft:{account}")
+        row = self.add_message(account, ("Drafts",), subject=subject, sender=sender, text=body, read=True,
+                               to=tuple(to))
+        m = self.messages_[row]
+        m.summary = replace(m.summary, is_draft=True)
+        m.cc = tuple(cc)
+        self.last_draft = {"sender": sender, "to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body}
+
+    def newest_row(self) -> int:
+        return self._next_row
 
     def message(self, row: int, max_chars: int) -> Message:
         self.calls.append(f"message:{row}")
@@ -151,7 +194,7 @@ def sample_mail() -> FakeMail:
     mail.add_account("Work", addresses=("me@example.com",))
     mail.add_account("Personal", kind="icloud", addresses=("me@example.org",))
     mail.add_account("Gmail", kind="gmail", addresses=("me@example.net",))
-    for path in ("INBOX", "Sent Messages", "Junk", "HR", "Clients", "Clients/ACME"):
+    for path in ("INBOX", "Sent Messages", "Drafts", "Junk", "HR", "Clients", "Clients/ACME"):
         mail.add_mailbox("Work", path)
     for path in ("INBOX", "Family"):
         mail.add_mailbox("Personal", path)

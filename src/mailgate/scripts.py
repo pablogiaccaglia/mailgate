@@ -29,8 +29,16 @@ ERRORS = {
 }
 
 
-def run_script(name: str, *args: str, timeout: float = 30.0):
-    """Run one script with ``args`` and return its decoded JSON output. Raises ``MailError``."""
+def run_script(name: str, *args: str, timeout: float = 30.0, writes_account: str | None = None):
+    """Run one script with ``args`` and return its decoded JSON output. Raises ``MailError``.
+
+    A script that changes Mail names the account it changes in ``writes_account``. When the environment variable
+    ``MAILGATE_ONLY_WRITE_ACCOUNT`` is set (the live write tests set it), a change to any other account is refused
+    here, below the policy, as a second guard while the write code is new.
+    """
+    only = os.environ.get("MAILGATE_ONLY_WRITE_ACCOUNT")
+    if writes_account is not None and only and writes_account != only:
+        raise MailError(f"changes are limited to the account {only!r} in this run (MAILGATE_ONLY_WRITE_ACCOUNT)")
     path = SCRIPT_DIR / name
     if path.parent != SCRIPT_DIR or not path.is_file():
         raise MailError(f"unknown script {name!r}")

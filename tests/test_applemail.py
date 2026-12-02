@@ -18,7 +18,7 @@ GMAIL = "6F1C2A3B-0000-4000-8000-000000000002"
 SCHEMA = """
 create table mailboxes (ROWID integer primary key, url text, total_count int, unread_count int, source int);
 create table messages (ROWID integer primary key, global_message_id int, sender int, subject int, summary int,
-  date_received int, mailbox int, read int, flagged int, deleted int, size int, conversation_id int);
+  date_received int, mailbox int, read int, flagged int, deleted int, size int, conversation_id int, flags int);
 create table labels (message_id int, mailbox_id int);
 create table subjects (ROWID integer primary key, subject text);
 create table addresses (ROWID integer primary key, address text, comment text);
@@ -64,7 +64,7 @@ def index(tmp_path):
     for row, box, labels, subject, days in MESSAGES:
         db.execute("insert into subjects values (?, ?)", (row, subject))
         ts = int(datetime(2026, 11, 1 + days, 9).timestamp())
-        db.execute("insert into messages values (?, ?, 1, ?, null, ?, ?, 0, 0, 0, 100, ?)",
+        db.execute("insert into messages values (?, ?, 1, ?, null, ?, ?, 0, 0, 0, 100, ?, 0)",
                    (row, row * 10, row, ts, box, row))
         db.executemany("insert into labels values (?, ?)", [(row, lab) for lab in labels])
         db.execute("insert into recipients values (null, ?, 2, 0, 0)", (row,))
