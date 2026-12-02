@@ -180,6 +180,16 @@ class FakeMail:
     def newest_row(self) -> int:
         return self._next_row
 
+    attachment_data: dict = field(default_factory=dict)  # (row, name) -> bytes held in the "message file"
+
+    def attachment_bytes(self, row: int, name: str):
+        return self.attachment_data.get((row, name))
+
+    def save_attachment_by_script(self, account, row, name, dest) -> None:
+        self.calls.append(f"save_by_script:{row}:{name}")
+        with open(dest, "wb") as fh:
+            fh.write(b"from-script")
+
     def message(self, row: int, max_chars: int) -> Message:
         self.calls.append(f"message:{row}")
         m = self.messages_.get(row)

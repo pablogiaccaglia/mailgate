@@ -17,6 +17,7 @@ from datetime import datetime
 from .backend import Account, Backend, Mailbox, Message, Query, Summary
 from .policy import Policy, Profile
 
+UNKNOWN_MAILBOX = "<unknown mailbox"
 HANDLE = re.compile(r"^m1-(\d{1,12})-(\d{1,15})$")
 
 
@@ -127,6 +128,8 @@ class Gate:
         """The profile's view of one message, or None when it is not visible."""
         if summary is None or summary.account not in {a.name for a in self.accounts()}:
             return None
+        if any(path.startswith(UNKNOWN_MAILBOX) for path in summary.mailboxes):
+            return None  # a mailbox Mail's index names but the backend could not place: never visible
         caps = self.profile.capabilities_for(summary.account, summary.mailboxes)
         return Visible(summary, caps) if "read" in caps else None
 

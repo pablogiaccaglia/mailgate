@@ -215,8 +215,14 @@ arguments (`function run(argv)`) and a JSON record printed back. Values are neve
 subject or an address cannot become code. A script addresses one message by account, mailbox and id; for Gmail
 the mailbox is All Mail, because addressing a Gmail message through INBOX makes Mail resolve the whole inbox.
 
-After a change the backend reads the index again and reports what actually happened. This matters on Gmail,
-where a scripted move from INBOX to a label added the label but kept INBOX in the test on 2 Dec 2026.
+After a change the backend reads the index again, for up to 30 seconds, and reports what actually happened. This
+matters on Gmail, where a scripted move adds the target label and keeps the source label (seen three times on 2 Dec
+2026); Mail's scripting cannot remove a Gmail label without moving the message to Trash, so `mail_move` says so
+and leaves the removal to the person.
+
+Reply and forward drafts are written by mailgate as new drafts (`Re:` or `Fwd:`, the recipients, the quoted
+original), because Mail's own reply and forward commands save nothing unless a compose window opens on screen. A
+forward draft therefore leaves the original's attachments out and says so in its text.
 
 ## Tools
 

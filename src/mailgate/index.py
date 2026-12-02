@@ -23,7 +23,7 @@ MAIL_ROOT = Path.home() / "Library" / "Mail"
 REQUIRED_COLUMNS: dict[str, set[str]] = {
     "messages": {
         "ROWID", "global_message_id", "sender", "subject", "summary", "date_received", "mailbox", "read",
-        "flagged", "deleted", "size", "conversation_id", "flags",
+        "flagged", "deleted", "size", "conversation_id", "flags", "subject_prefix",
     },
     "mailboxes": {"ROWID", "url", "total_count", "unread_count", "source"},
     "labels": {"message_id", "mailbox_id"},
@@ -128,7 +128,7 @@ class IndexReader:
     _SUMMARY_SQL = """
         select m.ROWID, m.global_message_id, m.mailbox, s.subject, a.address, a.comment, m.date_received,
                m.read, m.flagged, m.conversation_id, m.size,
-               exists(select 1 from attachments t where t.message = m.ROWID), m.flags
+               exists(select 1 from attachments t where t.message = m.ROWID), m.flags, m.subject_prefix
         from messages m
         left join subjects s on s.ROWID = m.subject
         left join addresses a on a.ROWID = m.sender
@@ -177,13 +177,13 @@ class IndexReader:
 
 
 def summary_from_row(raw, account: str, mailboxes: tuple[str, ...]) -> Summary:
-    row, gid, _mb, subject, address, name, date, read, flagged, conversation, size, has_att, flags = raw
+    row, gid, _mb, subject, address, name, date, read, flagged, conversation, size, has_att, flags, prefix = raw
     return Summary(
         row=row,
         gid=gid,
         account=account,
         mailboxes=mailboxes,
-        subject=subject or "",
+        subject=(prefix or "") + (subject or ""),  # Mail keeps "Re: " and "Fwd: " in a separate column
         sender_name=name or "",
         sender_address=address or "",
         date_received=_ts(date),

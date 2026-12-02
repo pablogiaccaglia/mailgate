@@ -18,7 +18,8 @@ GMAIL = "6F1C2A3B-0000-4000-8000-000000000002"
 SCHEMA = """
 create table mailboxes (ROWID integer primary key, url text, total_count int, unread_count int, source int);
 create table messages (ROWID integer primary key, global_message_id int, sender int, subject int, summary int,
-  date_received int, mailbox int, read int, flagged int, deleted int, size int, conversation_id int, flags int);
+  date_received int, mailbox int, read int, flagged int, deleted int, size int, conversation_id int, flags int,
+  subject_prefix text);
 create table labels (message_id int, mailbox_id int);
 create table subjects (ROWID integer primary key, subject text);
 create table addresses (ROWID integer primary key, address text, comment text);
@@ -36,6 +37,7 @@ BOXES = [
     (12, f"imap://{GMAIL}/Medical", 10),
     (13, f"imap://{GMAIL}/%5BGmail%5D/Important", 10),
     (14, f"imap://{GMAIL}/%5BGmail%5D/Spam", 10),
+    (15, f"imap://{GMAIL}/Scripted", None),  # a label created by script: Mail leaves its source empty
 ]
 
 # row, mailbox row, labels, subject, days after 1 Nov 2026
@@ -50,6 +52,7 @@ MESSAGES = [
     (205, 10, [11, 13], "Important invoice", 8),
     (206, 10, [13], "Archived important", 9),
     (207, 10, [14], "Spam offer", 10),
+    (208, 10, [11, 15], "Labelled by script", 11),
 ]
 
 
@@ -64,8 +67,8 @@ def index(tmp_path):
     for row, box, labels, subject, days in MESSAGES:
         db.execute("insert into subjects values (?, ?)", (row, subject))
         ts = int(datetime(2026, 11, 1 + days, 9).timestamp())
-        db.execute("insert into messages values (?, ?, 1, ?, null, ?, ?, 0, 0, 0, 100, ?, 0)",
-                   (row, row * 10, row, ts, box, row))
+        db.execute("insert into messages values (?, ?, 1, ?, null, ?, ?, 0, 0, 0, 100, ?, 0, ?)",
+                   (row, row * 10, row, ts, box, row, "Re: " if row == 101 else None))
         db.executemany("insert into labels values (?, ?)", [(row, lab) for lab in labels])
         db.execute("insert into recipients values (null, ?, 2, 0, 0)", (row,))
     db.execute("insert into attachments values (null, 103, 'order.pdf')")
@@ -80,7 +83,16 @@ def backend(index, monkeypatch, tmp_path):
         {"name": "Work", "id": WORK.lower(), "type": "imap", "enabled": True, "addresses": ["me@example.com"]},
         {"name": "Gmail", "id": GMAIL, "type": "imap", "enabled": True, "addresses": ["me@example.net"]},
     ]
-    monkeypatch.setattr(applemail, "run_script", lambda name, *a, **k: accounts if name == "accounts.js" else {})
+    trees = {"Work": ["INBOX", "HR", "Clients", "Clients/ACME", "Empty"], "Gmail": ["INBOX"]}
+
+    def fake_script(name, *args, **kw):
+        if name == "accounts.js":
+            return accounts
+        if name == "mailboxes.js":
+            return trees[args[0]]
+        return {}
+
+    monkeypatch.setattr(applemail, "run_script", fake_script)
     return AppleMail(index, mail_root=tmp_path)
 
 
@@ -93,7 +105,7 @@ def test_accounts_and_gmail_detection(backend):
     assert kinds == {"Work": "imap", "Gmail": "gmail"}
     boxes = {m.path: m.all_mail for m in backend.mailboxes("Gmail")}
     assert boxes == {"INBOX": False, "Medical": False, "[Gmail]/All Mail": True, "[Gmail]/Important": False,
-                     "[Gmail]/Spam": False}
+                     "[Gmail]/Spam": False, "Scripted": False}
 
 
 def test_membership_uses_gmail_labels(backend):
@@ -117,8 +129,8 @@ def test_membership_uses_gmail_labels(backend):
          ["Archived important", "Important invoice", "Lab results", "Newsletter", "Prescription"]),
         ({"Gmail": {"Medical"}}, ["Prescription"]),
         ({"Gmail": set()}, []),
-        ({"Work": {"INBOX", "Clients/ACME"}}, ["ACME order", "Invoice 12"]),
-        ({"Work": {"INBOX"}, "Gmail": {"INBOX"}}, ["Important invoice", "Invoice 12", "Newsletter"]),
+        ({"Work": {"INBOX", "Clients/ACME"}}, ["ACME order", "Re: Invoice 12"]),
+        ({"Work": {"INBOX"}, "Gmail": {"INBOX"}}, ["Important invoice", "Newsletter", "Re: Invoice 12"]),
         ({}, []),
     ],
 )
@@ -143,7 +155,7 @@ def test_order_and_paging(backend):
     scope = {"Work": frozenset({"INBOX", "Clients/ACME", "HR"})}
     newest = backend.search(Query(scope=scope, limit=2))
     assert [s.subject for s in newest] == ["ACME order", "Salary review"]
-    assert [s.subject for s in backend.search(Query(scope=scope, limit=2, offset=2))] == ["Invoice 12"]
+    assert [s.subject for s in backend.search(Query(scope=scope, limit=2, offset=2))] == ["Re: Invoice 12"]
 
 
 def test_gate_over_the_real_backend(backend):
@@ -158,7 +170,8 @@ def test_gate_over_the_real_backend(backend):
     })
     gate = Gate(policy, backend)
     assert subjects(v.summary for v in gate.search()) == [
-        "ACME order", "Archived important", "Important invoice", "Invoice 12", "Newsletter", "Old receipt", "Spam offer"
+        "ACME order", "Archived important", "Important invoice", "Labelled by script", "Newsletter", "Old receipt",
+        "Re: Invoice 12", "Spam offer",
     ]
     with pytest.raises(Refused):
         gate.resolve(make_handle(backend.summary(202)))
@@ -199,3 +212,28 @@ def test_missing_column_disables_the_index(tmp_path):
     from mailgate.index import IndexUnavailable
     with pytest.raises(IndexUnavailable, match="conversation_id"):
         IndexReader(path)
+
+
+def test_mailbox_filter_on_a_label_without_source(backend):
+    query = Query(scope={"Gmail": frozenset({"INBOX", "Scripted"})}, mailbox=("Gmail", "Scripted"), limit=50)
+    assert subjects(backend.search(query)) == ["Labelled by script"]
+
+
+def test_empty_mailboxes_come_from_mail_not_the_index(backend):
+    paths = [m.path for m in backend.mailboxes("Work")]
+    assert "Empty" in paths and "Clients" in paths and "INBOX" in paths
+
+
+def test_label_to_an_unknown_mailbox_hides_the_message(backend, index):
+    backend.accounts()
+    db = sqlite3.connect(index.path)
+    db.execute("insert into labels values (201, 99)")
+    db.commit()
+    db.close()
+    summary = backend.summary(201)
+    assert "<unknown mailbox 99>" in summary.mailboxes
+    policy = parse_policy({
+        "version": 1, "accounts": {"Gmail": {"max": ["read"]}}, "default_profile": "p",
+        "profiles": {"p": {"accounts": {"Gmail": {"capabilities": ["read"]}}}},
+    })
+    assert Gate(policy, backend).check(summary) is None

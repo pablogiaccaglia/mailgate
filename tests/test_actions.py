@@ -1,4 +1,5 @@
 import copy
+import pathlib
 
 import pytest
 from fake_mail import sample_mail
@@ -210,3 +211,63 @@ def test_drafts_lists_only_drafts(mail):
     a = actions(mail)
     a.draft("Work", ["bob@example.com"], "Draft one", "Body")
     assert [v.summary.subject for v in a.drafts("Work")] == ["Draft one"]
+
+
+# attachments --------------------------------------------------------------------------------------------------
+def save_policy(folder, caps=("read", "save")):
+    policy = copy.deepcopy(POLICY)
+    policy["accounts"]["Work"]["max"].append("save")
+    policy["profiles"]["assistant"]["accounts"]["Work"]["capabilities"] = list(caps)
+    policy["save_folder"] = str(folder)
+    return policy
+
+
+def with_attachment(mail, name="bill.pdf", data=b"%PDF"):
+    row = mail.rows["inbox"]
+    mail.messages_[row].attachments = (Attachment(name, "application/pdf", len(data or b"")),)
+    if data is not None:
+        mail.attachment_data[(row, name)] = data
+    return row
+
+
+def test_save_attachment_writes_into_the_save_folder(mail, tmp_path):
+    with_attachment(mail)
+    out = actions(mail, save_policy(tmp_path / "saved")).save_attachment(h(mail, "inbox"), "bill.pdf")
+    assert out["saved_to"] == str((tmp_path / "saved" / "bill.pdf").resolve()) and out["size"] == 4
+
+
+def test_save_attachment_never_overwrites(mail, tmp_path):
+    with_attachment(mail)
+    a = actions(mail, save_policy(tmp_path))
+    a.save_attachment(h(mail, "inbox"), "bill.pdf")
+    second = a.save_attachment(h(mail, "inbox"), "bill.pdf")
+    assert second["saved_to"].endswith("bill (2).pdf")
+
+
+@pytest.mark.parametrize("name", ["../../.ssh/authorized_keys", "/etc/passwd", "..", ".hidden"])
+def test_save_attachment_keeps_hostile_names_inside_the_folder(mail, tmp_path, name):
+    with_attachment(mail, name=name)
+    out = actions(mail, save_policy(tmp_path / "saved")).save_attachment(h(mail, "inbox"), name)
+    assert pathlib.Path(out["saved_to"]).parent == (tmp_path / "saved").resolve()
+
+
+def test_save_attachment_falls_back_to_mail(mail, tmp_path):
+    with_attachment(mail, data=None)
+    out = actions(mail, save_policy(tmp_path)).save_attachment(h(mail, "inbox"), "bill.pdf")
+    assert out["size"] == len(b"from-script") and any(c.startswith("save_by_script") for c in mail.calls)
+
+
+def test_save_attachment_needs_save_and_a_folder(mail, tmp_path):
+    with_attachment(mail)
+    with pytest.raises(Refused, match="may not save"):
+        actions(mail, save_policy(tmp_path, caps=("read",))).save_attachment(h(mail, "inbox"), "bill.pdf")
+    policy = save_policy(tmp_path)
+    del policy["save_folder"]
+    with pytest.raises(Refused, match="no save_folder"):
+        actions(mail, policy).save_attachment(h(mail, "inbox"), "bill.pdf")
+
+
+def test_save_attachment_needs_an_existing_name(mail, tmp_path):
+    with_attachment(mail)
+    with pytest.raises(Refused, match="no attachment named"):
+        actions(mail, save_policy(tmp_path)).save_attachment(h(mail, "inbox"), "other.pdf")

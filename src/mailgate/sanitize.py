@@ -111,13 +111,20 @@ def parse_rfc822(raw: bytes) -> Parsed:
     to = _addresses(msg, "to")
     cc = _addresses(msg, "cc")
     text = ""
-    body = msg.get_body(preferencelist=("plain", "html"))
-    if body is not None:
+    # The text part first; Mail saves drafts with an empty text part and the words in the HTML part, so an empty
+    # text part falls through to the HTML one.
+    for kind in ("plain", "html"):
+        body = msg.get_body(preferencelist=(kind,))
+        if body is None:
+            continue
         try:
             content = body.get_content()
         except (LookupError, ValueError):
-            content = body.get_payload(decode=True).decode("utf-8", "replace") if body.get_payload(decode=True) else ""
-        text = html_to_text(content) if body.get_content_type() == "text/html" else tidy(content)
+            payload = body.get_payload(decode=True)
+            content = payload.decode("utf-8", "replace") if payload else ""
+        text = html_to_text(content) if kind == "html" else tidy(content)
+        if text:
+            break
     attachments = []
     for part in msg.iter_attachments():
         payload = part.get_payload(decode=True)
@@ -143,3 +150,14 @@ def read_emlx(data: bytes) -> bytes:
     except ValueError:
         return data
     return rest[:length]
+
+
+def attachment_payload(raw: bytes, name: str) -> bytes | None:
+    """The decoded bytes of the attachment called ``name``, or None when the message does not carry them."""
+    msg = email.message_from_bytes(raw, policy=email.policy.default)
+    assert isinstance(msg, EmailMessage)
+    for part in msg.iter_attachments():
+        if tidy(part.get_filename() or "unnamed") == name:
+            payload = part.get_payload(decode=True)
+            return payload or None
+    return None

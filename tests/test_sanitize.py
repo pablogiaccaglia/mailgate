@@ -56,3 +56,12 @@ def test_parse_prefers_plain_text_and_lists_attachments():
 def test_read_emlx_strips_the_length_line_and_plist():
     body = b"Subject: s\r\n\r\nhi"
     assert read_emlx(str(len(body)).encode() + b"\n" + body + b"<?xml?><plist/>") == body
+
+
+def test_empty_text_part_falls_back_to_html():
+    raw = (
+        b"Subject: s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=Y\r\n\r\n"
+        b"--Y\r\nContent-Type: text/plain\r\n\r\n\r\n"
+        b"--Y\r\nContent-Type: text/html\r\n\r\n<div>Draft words</div>\r\n--Y--\r\n"
+    )
+    assert parse_rfc822(raw).text == "Draft words"

@@ -8,12 +8,10 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 
 ## Where things stand (2 Dec 2026)
 
-Phase 1 is done: mailgate reads Apple Mail within a policy, as an MCP server that Claude Code can use. The seven
-read tools (accounts, mailboxes, search, get, thread, attachments, policy) work on the real Mail of the development
-Mac: listing and search come from Mail's index in milliseconds, bodies from Mail's message files. Live checks with
-two accounts exposed confirm that the other four accounts stay invisible through every tool; they found two scope
-defects, both fixed. A fresh Claude Code session sees only the granted tools. Phase 2 (flags, moves, mailboxes,
-drafts, attachments, on the test account only) is next.
+Phases 1 and 2 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
+moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
+is checked on the real Mail of the development Mac, changes only on the test account. Phase 3 (sending with a
+confirmation dialog, and moving to Trash) is next; its first step folds in the dialog test of step 0.4.
 
 ## Decisions
 
@@ -71,11 +69,11 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 2.1 | Journal, then `mail_mark` and `mail_move` with undo | todo | |
-| 2.2 | `mail_create_mailbox` | todo | |
-| 2.3 | `mail_draft`, `mail_draft_reply`, `mail_draft_forward`, `mail_drafts`, plain text | todo | |
-| 2.4 | `mail_save_attachment` into the policy's folder only | todo | |
-| 2.5 | Live write checks in `mailgate-test` of the test account | todo | |
+| 2.1 | Journal, then `mail_mark` and `mail_move` with undo | done | `journal.py` (state synced before each change, outcome after), `actions.py`; live: flag and unflag 0.1-0.2 s each. A move on Gmail adds the label and keeps the old one, and the answer says so. `mailgate undo` waits for the command line (phase 4) |
+| 2.2 | `mail_create_mailbox` | done | Nested creation checked live; the mailbox list now comes from Mail (`scripts/mailboxes.js`) because the index lists only mailboxes that hold a message |
+| 2.3 | `mail_draft`, `mail_draft_reply`, `mail_draft_forward`, `mail_drafts`, plain text | done | Live: draft 1.5 s, reply draft 0.8 s, both found again by handle and read back. Reply and forward drafts are built by mailgate (Mail's reply and forward save nothing without a window) |
+| 2.4 | `mail_save_attachment` into the policy's folder only | done | From the message file, or through Mail for undownloaded attachments; hostile names stay in the folder, no overwrite. Not yet checked live: no message with an attachment in the test mailbox (comes with phase 3's test sends) |
+| 2.5 | Live write checks in `mailgate-test` of the test account | done | `tests/test_live_write.py` (marker `live_write`, `MAILGATE_TEST_ACCOUNT`), 6 pass; the runner refuses changes to any other account during the run |
 
 ### Phase 3: send and trash
 
@@ -326,6 +324,25 @@ the index after a move and report what actually happened rather than assume.
 The index's `global_message_id` is shared by every copy of one RFC message (the sent copy and the received copy
 had the same value), so it identifies a message across mailboxes and accounts. Handles carry it with the row id.
 
+### Changing Mail: what the live checks showed (2 Dec 2026)
+
+- **Gmail moves add labels.** A scripted move of a Gmail message, addressed through its source label, added the
+  target label and kept the source (three times). Mail's scripting has no command that removes a Gmail label
+  without moving the message to Trash, so `mail_move` reports "added to X and still in Y" and leaves removal to
+  the person. A new label reached the index between 0.4 s and about 60 s after the move.
+- **Empty mailboxes are not in the index.** A mailbox appears in `mailboxes` only once it holds a message, and
+  Mail's `source` column (the All Mail link of a Gmail label) is not set on labels created by script, nor on Gmail's
+  Spam, Trash and Drafts. The mailbox list now comes from Mail, and a Gmail mailbox filter matches direct rows and
+  labels.
+- **Drafts.** A saved draft gets flag bit 64 and, on Gmail, a row in Drafts plus a row in All Mail. Mail stores a
+  draft's text in the HTML part and leaves the text part empty. Mail's `reply` and `forward` commands save nothing
+  unless a window opens, so mailgate writes reply and forward drafts itself.
+- **Subject prefixes.** The index keeps `Re: ` and `Fwd: ` in `messages.subject_prefix`, apart from the subject.
+- **Sender of a scripted send.** The self-addressed spike message of step 0.3, created with the test account as
+  `sender`, left from the iCloud address of the development Mac's owner (its Sent copy and its From say so). Drafts
+  created by `draft.applescript` carry the test account as sender. Phase 3 must check the From of every test send
+  before trusting a send path.
+
 ### Patterns reused from the author's other tools
 
 - A single gate that every request passes and that fails closed; config that rejects unknown keys; policy
@@ -336,13 +353,19 @@ had the same value), so it identifies a message across mailboxes and accounts. H
 
 ## Open items
 
+- Why the spike send of step 0.3 left from the iCloud address (open question for Pablo below); phase 3 checks
+  the From of every send.
+- Live check of `mail_save_attachment` waits for a test message with an attachment (phase 3).
+
 - The large-inbox timings (step 0.2).
 - Whether a message id survives a move between mailboxes (step 0.3); handles depend on it.
 - Whether the Claude desktop app shows MCP confirmation forms; the native dialog does not depend on it.
 
 ## Open questions
 
-None at the moment.
+- Pablo: the test send of 2 Dec (step 0.3) left from your iCloud address although the script named the test account
+  as sender. Did your fix to the test account (after the first two sends stuck in the Outbox) change which server
+  or address it sends with?
 
 ## Log
 

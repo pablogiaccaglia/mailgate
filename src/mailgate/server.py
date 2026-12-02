@@ -315,6 +315,12 @@ def build_server(runtime: Runtime) -> MCPServer:
     def mail_draft_forward(handle: str, to: list[str], body: str = "") -> dict:
         return Actions(runtime.gate()).forward(handle, to, body)
 
+    @tool("mail_save_attachment", "save",
+          "Save one attachment of a message into the folder the mailbox owner chose; returns the file's path. Use"
+          " the attachment name exactly as mail_attachments gives it.", CHANGE)
+    def mail_save_attachment(handle: str, name: str) -> dict:
+        return Actions(runtime.gate()).save_attachment(handle, name)
+
     @tool("mail_drafts", "draft", "List the drafts of an account that you may see, newest first." + UNTRUSTED_NOTE)
     def mail_drafts(account: str, page: int = 1) -> list[dict]:
         return [summary_dict(v) for v in Actions(runtime.gate()).drafts(account, page)]

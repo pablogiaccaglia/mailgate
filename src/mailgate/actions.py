@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import re
 import time
+import unicodedata
 from collections.abc import Callable
+from pathlib import Path
 
 from . import journal
 from .backend import Summary
@@ -41,7 +43,8 @@ def _addresses(values: list[str] | None, name: str) -> list[str]:
 
 
 class Actions:
-    WAIT_SECONDS = 15.0
+    # Gmail took more than 15 s to show a new label in the index during the live checks of 2 Dec 2026.
+    WAIT_SECONDS = 30.0
     POLL_SECONDS = 0.5
 
     def __init__(self, gate: Gate, sleep: Callable[[float], None] = time.sleep, clock=time.monotonic):
@@ -126,7 +129,8 @@ class Actions:
             elif target in after.mailboxes and source not in after.mailboxes:
                 outcome = "moved"
             elif target in after.mailboxes:
-                outcome = f"added to {target!r} but still in {source!r} (Gmail kept the label)"
+                outcome = (f"added to {target!r} and still in {source!r}: on Gmail, Mail's move adds the label and"
+                           " keeps the old one; remove the old label in Mail if it should go")
             else:
                 outcome = "Mail has not shown the message in its new mailbox yet"
             journal.after(change, outcome, state(after), new_row=after.row if after else None)
@@ -244,9 +248,51 @@ class Actions:
         text = f"{body}\n\n{header}\n{msg.text}{note}" if body else f"{header}\n{msg.text}{note}"
         return self.draft(s.account, to, subject, text, action="draft_forward", source=handle)
 
+    # attachments ----------------------------------------------------------------------------------------------
+    def save_attachment(self, handle: str, name: str) -> dict:
+        folder_setting = self.gate.policy.save_folder
+        if not folder_setting:
+            raise Refused("the policy names no save_folder, so attachments cannot be saved")
+        seen, msg = self.gate.message(handle, 1)
+        if "save" not in seen.capabilities:
+            raise Refused("you may not save attachments of this message under the active policy")
+        if name not in [a.name for a in msg.attachments]:
+            raise Refused(f"the message has no attachment named {name!r}; see mail_attachments")
+        folder = Path(folder_setting).expanduser().resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        base = safe_file_name(name)
+        dest = folder / base
+        stem, suffix = Path(base).stem, Path(base).suffix
+        n = 1
+        while dest.exists():
+            n += 1
+            dest = folder / f"{stem} ({n}){suffix}"
+        if dest.resolve().parent != folder:
+            raise Refused("that attachment name cannot be saved safely")
+        change = journal.before("save_attachment", self.gate.profile.name, {}, account=seen.summary.account,
+                                row=seen.summary.row, file=dest.name)
+        data = self.backend.attachment_bytes(seen.summary.row, name)
+        if data is not None:
+            with open(dest, "xb") as fh:
+                fh.write(data)
+        else:
+            self.backend.save_attachment_by_script(seen.summary.account, seen.summary.row, name, str(dest))
+        saved = dest.exists()
+        journal.after(change, "saved" if saved else "not_saved")
+        if not saved:
+            raise Refused("Mail did not save the attachment (it may not be downloaded yet)")
+        return {"saved_to": str(dest), "size": dest.stat().st_size}
+
     def drafts(self, account: str, page: int = 1) -> list[Visible]:
         self._draft_account(account)
         return self.gate.search(account=account, drafts=True, page=page)
+
+
+def safe_file_name(name: str) -> str:
+    """A file name that stays inside its folder: no folders, no leading dot, no control characters, 150 at most."""
+    name = unicodedata.normalize("NFC", name)
+    name = re.sub(r"[\x00-\x1f\x7f/\\:]", "_", name).strip().lstrip(".")
+    return (name or "attachment")[:150]
 
 
 def _bare(raw: str) -> str:

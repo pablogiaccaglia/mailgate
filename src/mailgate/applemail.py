@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .backend import Account, Mailbox, MailError, Message, Query, Summary
 from .index import IndexReader, MailboxRow, attachments_from_names, build_filters, summary_from_row
-from .sanitize import cap, parse_rfc822, read_emlx, tidy
+from .sanitize import attachment_payload, cap, parse_rfc822, read_emlx, tidy
 from .scripts import run_script
 
 
@@ -42,6 +42,7 @@ class AppleMail:
         self.mail_root = mail_root or self.index.path.parent.parent
         self._clock = clock
         self._layout: tuple[float, _Layout] | None = None
+        self._trees: dict[str, tuple[float, list[str]]] = {}
 
     # layout ---------------------------------------------------------------------------------------------------
     def _load(self) -> _Layout:
@@ -77,18 +78,36 @@ class AppleMail:
     def accounts(self) -> list[Account]:
         return list(self._load().accounts.values())
 
+    def _tree(self, account: str) -> list[str]:
+        """Every mailbox path Mail shows for the account, empty ones included (the index lists only mailboxes
+        that hold a message)."""
+        now = self._clock()
+        hit = self._trees.get(account)
+        if hit is not None and now - hit[0] < self.LAYOUT_SECONDS:
+            return hit[1]
+        paths = [str(p) for p in run_script("mailboxes.js", account)]
+        self._trees[account] = (now, paths)
+        return paths
+
     def mailboxes(self, account: str) -> list[Mailbox]:
         lay = self._load()
         allm = lay.all_mail.get(account)
-        return [
+        out = [
             Mailbox(account, b.path, b.total, b.unread, all_mail=(b.row == allm))
             for b in lay.by_account.get(account, [])
         ]
+        known = {m.path for m in out}
+        out += [Mailbox(account, path) for path in self._tree(account) if path not in known]
+        return sorted(out, key=lambda m: m.path.lower())
 
     # membership -----------------------------------------------------------------------------------------------
     def _summaries(self, raws) -> list[Summary]:
         lay = self._load()
         labels = self.index.labels_of([r[0] for r in raws])
+        known = set(lay.boxes)
+        if any(m not in known for ms in labels.values() for m in ms) or any(r[2] not in known for r in raws):
+            self._layout = None  # a mailbox newer than the cached layout: read the layout again
+            lay = self._load()
         out = []
         for raw in raws:
             box = lay.boxes.get(raw[2])
@@ -96,10 +115,12 @@ class AppleMail:
                 continue
             account = lay.by_uuid[box.account_uuid]
             if lay.all_mail.get(account) == box.row:
-                linked = [m for m in labels.get(raw[0], []) if m in lay.boxes]
+                linked = labels.get(raw[0], [])
                 system = lay.system.get(account, frozenset())
                 chosen = [m for m in linked if m not in system] or [m for m in linked if m in system]
-                paths = tuple(lay.boxes[m].path for m in chosen) if chosen else (box.path,)
+                # A label whose mailbox is still unknown gets a name no policy lists, so it counts as hidden.
+                paths = (tuple(lay.boxes[m].path if m in lay.boxes else f"<unknown mailbox {m}>" for m in chosen)
+                         if chosen else (box.path,))
             else:
                 paths = (box.path,)
             out.append(summary_from_row(raw, account, paths))
@@ -150,9 +171,12 @@ class AppleMail:
             if target.row == allm:
                 where += " and m.mailbox = ?"
                 params.append(allm)
-            elif allm is not None and target.source == allm:
-                where += " and exists(select 1 from labels l where l.message_id = m.ROWID and l.mailbox_id = ?)"
-                params.append(target.row)
+            elif allm is not None:
+                # On Gmail a mailbox can hold rows directly (Spam, Trash, Drafts) or through labels; Mail's
+                # `source` column is not set on every label (not on one created by script), so match both.
+                where += (" and (m.mailbox = ? or exists(select 1 from labels l where l.message_id = m.ROWID"
+                          " and l.mailbox_id = ?))")
+                params += [target.row, target.row]
             else:
                 where += " and m.mailbox = ?"
                 params.append(target.row)
@@ -219,6 +243,7 @@ class AppleMail:
     def create_mailbox(self, account: str, path: str) -> bool:
         result = run_script("create_mailbox.applescript", account, path, writes_account=account)
         self._layout = None
+        self._trees.pop(account, None)
         return bool(result.get("created"))
 
     def save_draft(
@@ -229,6 +254,20 @@ class AppleMail:
 
     def newest_row(self) -> int:
         return self.index.newest_row()
+
+    def attachment_bytes(self, row: int, name: str) -> bytes | None:
+        """The attachment's bytes from Mail's message file, or None when the file does not hold them."""
+        raws = self.index.summaries("m.ROWID = ?", [row], limit=1)
+        if not raws:
+            raise MailError("the message no longer exists")
+        file = self.message_file(self._load().boxes[raws[0][2]], row)
+        if file is None:
+            return None
+        return attachment_payload(read_emlx(file.read_bytes()), name)
+
+    def save_attachment_by_script(self, account: str, row: int, name: str, dest: str) -> None:
+        run_script("save_attachment.applescript", account, self.script_mailbox(row), str(row), name, dest,
+                   timeout=60)
 
     def message_file(self, box: MailboxRow, row: int) -> Path | None:
         """Mail's file for a message: ``<account>/<a.mbox/b.mbox>/<store>/Data/<digits>/Messages/<row>.emlx``."""
