@@ -1,0 +1,138 @@
+import http.client
+import json
+
+import pytest
+
+import mailgate.settings as settings
+from mailgate.policy import load_policy
+from mailgate.settings import SettingsApp, serve
+
+UUID = "6F1C2A3B-0000-4000-8000-000000000001"
+ACCOUNTS = [{"name": "Work", "id": UUID, "type": "imap"}, {"name": "Home", "id": UUID.replace("1", "2", 1)}]
+BOXES = {"Work": ["INBOX", "Clients", "HR"], "Home": ["INBOX"]}
+
+
+class Asker:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def __call__(self, title, text, label):
+        self.asked.append(text)
+        return self.answer
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "STATE_DIR", tmp_path / "state")
+    policy = tmp_path / "policy.json"
+    a = SettingsApp(policy, lambda: ACCOUNTS, lambda name: BOXES[name], ask=Asker("confirm"))
+    return a
+
+
+def form(preset="read_only", boxes=("INBOX",), mode="draft_only", recipients=()):
+    return {"accounts": {"Work": {"preset": preset, "mailboxes": list(boxes)}, "Home": {"preset": "none"}},
+            "send": {"mode": mode, "recipients": list(recipients)}, "save_folder": ""}
+
+
+def test_first_save_asks_and_writes(app):
+    out = app.save(form())
+    assert out["saved"] and "agents may now use Work (read)" in app.ask.asked[0]
+    policy = load_policy(app.policy_path)
+    grant = policy.profile().accounts["Work"]
+    assert grant.mailboxes.mode == "only" and grant.mailboxes.names == ("INBOX",)
+    assert policy.accounts["Work"].uuid == UUID and "Home" not in policy.accounts
+
+
+def test_widening_without_confirmation_is_not_saved(app):
+    app.save(form())
+    before = app.policy_path.read_text()
+    app.ask = Asker("cancel")
+    out = app.save(form(boxes=("INBOX", "HR")))
+    assert not out["saved"] and "more access" in out["message"]
+    assert app.policy_path.read_text() == before
+
+
+def test_narrowing_saves_without_asking(app):
+    app.save(form(preset="assistant", boxes=("INBOX", "Clients")))
+    app.ask = Asker("cancel")
+    out = app.save(form(preset="read_only", boxes=("INBOX",)))
+    assert out["saved"] and app.ask.asked == []
+
+
+def test_state_reports_presets_and_visible_boxes(app):
+    app.save(form(preset="assistant", boxes=("INBOX", "Clients")))
+    state = app.state()
+    work = next(a for a in state["accounts"] if a["name"] == "Work")
+    assert work["preset"] == "assistant"
+    assert [m["path"] for m in work["mailboxes"] if m["visible"]] == ["INBOX", "Clients"]
+
+
+def test_other_profiles_are_kept(app):
+    app.save(form())
+    data = json.loads(app.policy_path.read_text())
+    data["profiles"]["reader"] = {"accounts": {"Work": {"capabilities": ["read"]}}}
+    app.policy_path.write_text(json.dumps(data))
+    app.save(form(preset="read_and_draft"))
+    assert set(load_policy(app.policy_path).profiles) == {"default", "reader"}
+
+
+def test_unknown_account_is_refused(app):
+    out = app.save({"accounts": {"Ghost": {"preset": "read_only", "mailboxes": []}}, "send": {"mode": "draft_only"}})
+    assert not out["saved"] and "no account named 'Ghost'" in out["message"]
+
+
+# HTTP ---------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def running(app):
+    server, url = serve(app, open_browser=False)
+    port = server.server_address[1]
+    key = url.split("#key=")[1]
+    yield port, key
+    server.shutdown()
+
+
+def request(port, method, path, key=None, body=None, host=None, origin=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    headers = {"Host": host or f"127.0.0.1:{port}", "Content-Type": "application/json"}
+    if key is not None:
+        headers["X-Mailgate-Key"] = key
+    if origin is not None:
+        headers["Origin"] = origin
+    conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+    res = conn.getresponse()
+    return res.status, res.read()
+
+
+def test_page_and_state_with_the_key(running):
+    port, key = running
+    status, body = request(port, "GET", "/")
+    assert status == 200 and b"mailgate" in body
+    status, body = request(port, "GET", "/api/state", key=key)
+    assert status == 200 and json.loads(body)["accounts"][0]["name"] == "Work"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "status"),
+    [
+        ({"key": None}, 403),
+        ({"key": "wrong"}, 403),
+        ({"host": "evil.example.com"}, 403),
+        ({"origin": "http://evil.example.com"}, 403),
+    ],
+)
+def test_state_needs_key_host_and_origin(running, kwargs, status):
+    port, key = running
+    args = {"key": key, **kwargs}
+    assert request(port, "GET", "/api/state", **args)[0] == status
+
+
+def test_save_from_a_foreign_origin_is_refused(running, app):
+    port, key = running
+    status, _ = request(port, "POST", "/api/save", key=key, body=form(), origin="http://evil.example.com")
+    assert status == 403 and not app.policy_path.exists()
+
+
+def test_save_through_http(running, app):
+    port, key = running
+    status, body = request(port, "POST", "/api/save", key=key, body=form(), origin=f"http://127.0.0.1:{port}")
+    assert status == 200 and json.loads(body)["saved"] and app.policy_path.exists()

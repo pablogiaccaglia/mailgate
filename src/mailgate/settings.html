@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mailgate settings</title>
+<style>
+  :root { --ink: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #f5f5f7; --card: #fff; --accent: #0066cc; --warn: #b25000; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; color: var(--ink); background: var(--bg); }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 24px 96px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  p.lead { color: var(--muted); margin: 0 0 24px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; margin-bottom: 16px; }
+  .account { border-top: 1px solid var(--line); padding: 16px 0 6px; }
+  .account:first-of-type { border-top: 0; padding-top: 4px; }
+  .account-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .account-name { font-weight: 600; }
+  select, input[type=text] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  select { min-width: 330px; }
+  details { margin: 10px 0 6px; }
+  summary { cursor: pointer; color: var(--accent); }
+  .boxes { columns: 3 220px; margin: 10px 0 0; padding: 0; list-style: none; }
+  .boxes li { break-inside: avoid; padding: 2px 0; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+  textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; min-height: 60px; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.95); border-top: 1px solid var(--line); }
+  .bar div { max-width: 880px; margin: 0 auto; padding: 12px 24px; display: flex; gap: 16px; align-items: center; }
+  button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #message { color: var(--muted); }
+  #message.bad { color: var(--warn); }
+  .problem { color: var(--warn); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--bg); }
+  th { color: var(--muted); font-weight: 500; }
+  .refused { color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <h1>mailgate</h1>
+  <p class="lead">Choose what AI agents may do with your mail. Agents see only the accounts and mailboxes you allow here, and
+  nothing else exists for them. Changes that give agents more access ask you to confirm before they are saved.</p>
+  <p id="problem" class="problem" hidden></p>
+
+  <section>
+    <h2>Accounts</h2>
+    <div id="accounts">Loading…</div>
+    <p class="hint">Only the ticked mailboxes are visible. A mailbox you create later stays hidden until you tick it here.</p>
+  </section>
+
+  <section>
+    <h2>Sending</h2>
+    <div class="row">
+      <label for="send-mode">Agents may send mail</label>
+      <select id="send-mode">
+        <option value="draft_only">Never: agents write drafts, you send them from Mail</option>
+        <option value="confirm">After you confirm each email in a dialog</option>
+        <option value="allowlist">To the addresses below without asking; to anyone else after you confirm</option>
+      </select>
+    </div>
+    <p class="hint">Sending applies only to accounts set to <em>Full</em>.</p>
+    <div id="recipients-box">
+      <label for="recipients">Addresses that need no confirmation, one per line (a whole domain is written *@example.com)</label>
+      <textarea id="recipients"></textarea>
+    </div>
+  </section>
+
+  <section>
+    <h2>Saved attachments</h2>
+    <div class="row">
+      <label for="save-folder">Agents that may save attachments put them in</label>
+      <input type="text" id="save-folder" size="48">
+    </div>
+  </section>
+
+  <section>
+    <h2>Recent agent activity</h2>
+    <table><thead><tr><th>When</th><th>Action</th><th>Result</th></tr></thead><tbody id="activity"></tbody></table>
+  </section>
+  <p id="others" class="hint" hidden></p>
+</main>
+<div class="bar"><div><button id="save" disabled>Save</button><span id="message"></span></div></div>
+
+<script>
+const key = new URLSearchParams(location.hash.slice(1)).get("key") || "";
+history.replaceState(null, "", location.pathname);
+let state = null;
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") node.textContent = v; else if (k in node) node[k] = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) node.append(c);
+  return node;
+}
+
+async function call(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: {"X-Mailgate-Key": key, "Content-Type": "application/json"},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+  return res.json();
+}
+
+function render() {
+  const problem = document.getElementById("problem");
+  problem.hidden = !state.problem;
+  problem.textContent = state.problem ? "The current policy file cannot be used: " + state.problem + ". Saving here replaces it." : "";
+  const box = document.getElementById("accounts");
+  box.replaceChildren();
+  for (const acct of state.accounts) {
+    const select = el("select", {"data-account": acct.name, "aria-label": "Access for " + acct.name});
+    const presets = Object.entries(state.presets);
+    if (acct.preset === "custom") presets.push(["custom", "Custom: " + acct.capabilities.join(", ") + " (kept as it is)"]);
+    for (const [value, label] of presets) select.append(el("option", {value, text: label, selected: value === acct.preset}));
+    const list = el("ul", {className: "boxes"});
+    for (const mb of acct.mailboxes) {
+      const id = "mb-" + acct.name + "-" + mb.path;
+      list.append(el("li", {}, el("input", {type: "checkbox", id, checked: mb.visible, "data-account": acct.name, "data-path": mb.path}),
+        " ", el("label", {htmlFor: id, text: mb.path})));
+    }
+    const count = acct.mailboxes.filter(m => m.visible).length;
+    const details = el("details", {}, el("summary", {text: `Visible mailboxes: ${count} of ${acct.mailboxes.length}`}), list);
+    details.hidden = acct.preset === "none";
+    select.addEventListener("change", () => { details.hidden = select.value === "none"; dirty(); });
+    list.addEventListener("change", dirty);
+    box.append(el("div", {className: "account"},
+      el("div", {className: "account-head"}, el("span", {className: "account-name", text: acct.name}), select), details));
+  }
+  document.getElementById("send-mode").value = state.send.mode;
+  document.getElementById("recipients").value = state.send.recipients.join("\n");
+  document.getElementById("save-folder").value = state.save_folder || "";
+  toggleRecipients();
+  const tbody = document.getElementById("activity");
+  tbody.replaceChildren();
+  for (const e of state.activity) {
+    const when = (e.time_utc || "").replace("T", " ").slice(0, 16);
+    const result = e.decision === "allowed" ? (e.count != null ? e.count + " result(s)" : "done") : (e.reason || e.decision);
+    tbody.append(el("tr", {}, el("td", {text: when}), el("td", {text: e.tool}),
+      el("td", {text: result, className: e.decision === "allowed" ? "" : "refused"})));
+  }
+  if (!state.activity.length) tbody.append(el("tr", {}, el("td", {colSpan: 3, text: "No agent has used mailgate yet."})));
+  const others = document.getElementById("others");
+  others.hidden = !state.other_profiles.length;
+  others.textContent = state.other_profiles.length ? "This screen edits the profile '" + state.profile +
+    "'. The policy file also has: " + state.other_profiles.join(", ") + ", which stay as they are." : "";
+}
+
+function toggleRecipients() {
+  document.getElementById("recipients-box").hidden = document.getElementById("send-mode").value !== "allowlist";
+}
+
+function dirty() {
+  document.getElementById("save").disabled = false;
+  setMessage("Unsaved changes.");
+}
+
+function setMessage(text, bad = false) {
+  const m = document.getElementById("message");
+  m.textContent = text;
+  m.className = bad ? "bad" : "";
+}
+
+function form() {
+  const accounts = {};
+  for (const select of document.querySelectorAll("select[data-account]")) {
+    const name = select.dataset.account;
+    const boxes = [...document.querySelectorAll("input[type=checkbox]")].filter(c => c.dataset.account === name && c.checked)
+      .map(c => c.dataset.path);
+    accounts[name] = {preset: select.value, mailboxes: boxes};
+  }
+  return {
+    accounts,
+    send: {mode: document.getElementById("send-mode").value,
+           recipients: document.getElementById("recipients").value.split("\n").map(s => s.trim()).filter(Boolean)},
+    save_folder: document.getElementById("save-folder").value.trim(),
+  };
+}
+
+document.getElementById("send-mode").addEventListener("change", () => { toggleRecipients(); dirty(); });
+document.getElementById("recipients").addEventListener("input", dirty);
+document.getElementById("save-folder").addEventListener("input", dirty);
+document.getElementById("save").addEventListener("click", async () => {
+  const button = document.getElementById("save");
+  button.disabled = true;
+  setMessage("Saving… if the change gives agents more access, confirm it in the dialog that appears.");
+  try {
+    const result = await call("/api/save", form());
+    setMessage(result.message, !result.saved);
+    if (result.saved) { state = await call("/api/state"); render(); } else button.disabled = false;
+  } catch (err) { setMessage("Not saved: " + err.message, true); button.disabled = false; }
+});
+
+call("/api/state").then(s => { state = s; render(); })
+  .catch(err => { document.getElementById("accounts").textContent = "This page cannot load its settings (" + err.message +
+    "). Open it again with the command 'mailgate settings'."; });
+</script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+import copy
+
+from mailgate.policy import parse_policy, widenings
+
+BASE = {
+    "version": 1,
+    "accounts": {"Work": {"max": ["read", "draft", "send", "flag"]}, "Home": {"max": ["read"]}},
+    "default_profile": "p",
+    "profiles": {"p": {"accounts": {
+        "Work": {"capabilities": ["read"], "mailboxes": {"mode": "only", "names": ["INBOX"]}},
+    }}},
+}
+
+
+def changed(fn):
+    data = copy.deepcopy(BASE)
+    fn(data)
+    return widenings(parse_policy(BASE), parse_policy(data))
+
+
+def test_identical_policy_is_not_wider():
+    assert changed(lambda d: None) == []
+
+
+def test_new_account_is_wider():
+    out = changed(lambda d: d["profiles"]["p"]["accounts"].update(Home={"capabilities": ["read"]}))
+    assert out == ["agents may now use Home (read)"]
+
+
+def test_added_capability_is_wider():
+    out = changed(lambda d: d["profiles"]["p"]["accounts"]["Work"].update(capabilities=["read", "draft"]))
+    assert out == ["in Work agents may now also draft"]
+
+
+def test_removed_capability_is_narrower():
+    data = copy.deepcopy(BASE)
+    data["profiles"]["p"]["accounts"]["Work"]["capabilities"] = ["read", "flag"]
+    assert widenings(parse_policy(data), parse_policy(BASE)) == []
+
+
+def work(d):
+    return d["profiles"]["p"]["accounts"]["Work"]
+
+
+def test_more_visible_mailboxes_are_wider():
+    assert changed(lambda d: work(d)["mailboxes"].update(names=["INBOX", "HR"]))
+    assert changed(lambda d: work(d).update(mailboxes={"mode": "all_except", "names": []}))
+
+
+def test_fewer_visible_mailboxes_are_narrower():
+    assert changed(lambda d: work(d)["mailboxes"].update(names=[])) == []
+
+
+def test_hidden_list_shrinking_is_wider():
+    before = copy.deepcopy(BASE)
+    before["profiles"]["p"]["accounts"]["Work"]["mailboxes"] = {"mode": "all_except", "names": ["HR", "Junk"]}
+    after = copy.deepcopy(before)
+    after["profiles"]["p"]["accounts"]["Work"]["mailboxes"]["names"] = ["Junk"]
+    assert widenings(parse_policy(before), parse_policy(after)) == ["in Work more mailboxes become visible"]
+    assert widenings(parse_policy(after), parse_policy(before)) == []
+
+
+def test_looser_send_mode_and_new_recipients_are_wider():
+    def go(d):
+        d["profiles"]["p"]["accounts"]["Work"]["capabilities"] = ["read", "send"]
+        d["profiles"]["p"]["send"] = {"mode": "allowlist", "recipients": ["*@example.com"]}
+    out = changed(go)
+    assert "sending changes from draft only to allowlist" in out
+    assert "mail to *@example.com may be sent without asking" in out
+
+
+def test_no_old_policy_counts_everything():
+    assert widenings(None, parse_policy(BASE)) == ["agents may now use Work (read)"]

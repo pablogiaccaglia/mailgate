@@ -4,6 +4,7 @@
     mailgate policy show           print the policy as a table
     mailgate policy check          validate the policy file
     mailgate doctor                check Mail, permissions, the policy and the clients, and say what is protected
+    mailgate settings              open the settings page (the same choices as setup, in a browser)
     mailgate install CLIENT        register the server in claude-code, codex or claude-desktop
     mailgate log [-n N]            show the last calls from the audit log
     mailgate undo [--last N]       put back the last marks (and moves outside Gmail)
@@ -362,6 +363,25 @@ def cmd_undo(args) -> int:
     return 0
 
 
+def cmd_settings(args) -> int:
+    import time
+
+    from .settings import SettingsApp, serve
+
+    app = SettingsApp(Path(args.policy), lambda: run_script("accounts.js"),
+                      lambda name: [str(p) for p in run_script("mailboxes.js", name)])
+    server, url = serve(app, open_browser=not args.no_browser)
+    print("The settings page is open in your browser. If it did not open, visit this address on this Mac:")
+    print(f"  {url}")
+    print("Close this window or press Control-C when you are done.")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        server.shutdown()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mailgate", description="Policy-limited access to Apple Mail for AI agents")
     parser.add_argument("--policy", default=str(Path(os.environ.get("MAILGATE_POLICY", default_path()))))
@@ -388,6 +408,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--replace", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="print what would change and change nothing")
     p.set_defaults(fn=cmd_install)
+
+    p = sub.add_parser("settings", help="open the settings page in the browser")
+    p.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
+    p.set_defaults(fn=cmd_settings)
 
     p = sub.add_parser("log", help="show the last calls")
     p.add_argument("-n", type=int, default=30)

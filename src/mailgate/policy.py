@@ -327,3 +327,54 @@ def load_policy(path: Path | None = None) -> Policy:
     except json.JSONDecodeError as exc:
         raise PolicyError(f"the policy file is not valid JSON (line {exc.lineno}, column {exc.colno})") from None
     return parse_policy(data)
+
+
+SEND_ORDER = {"draft_only": 0, "confirm": 1, "allowlist": 2}
+
+
+def widenings(old: Policy | None, new: Policy) -> list[str]:
+    """What ``new`` lets agents do that ``old`` did not, in plain sentences; empty when nothing widens.
+
+    Without a readable old policy everything in the new one counts as wider. Comparisons are per profile and
+    account: a new account, a capability added, a mailbox that becomes visible, a looser send mode or a new
+    recipient pattern each count. Mailboxes are compared through the names each rule lists, so a rule that switches
+    from "only" to "all except" counts as wider.
+    """
+    out: list[str] = []
+    for pname, profile in new.profiles.items():
+        before = old.profiles.get(pname) if old is not None else None
+        label = f"profile {pname!r}: " if len(new.profiles) > 1 else ""
+        for aname, grant in profile.accounts.items():
+            prev = before.accounts.get(aname) if before is not None else None
+            if prev is None:
+                caps = ", ".join(c for c in CAPABILITIES if c in grant.capabilities)
+                out.append(f"{label}agents may now use {aname} ({caps})")
+                continue
+            added = grant.capabilities - prev.capabilities
+            if added:
+                out.append(f"{label}in {aname} agents may now also {', '.join(c for c in CAPABILITIES if c in added)}")
+            if _mailboxes_wider(prev.mailboxes, grant.mailboxes):
+                out.append(f"{label}in {aname} more mailboxes become visible")
+            for path, caps in grant.overrides.items():
+                old_caps = prev.overrides.get(path, prev.capabilities)
+                if caps - old_caps:
+                    out.append(f"{label}in {aname}/{path} agents may now also {', '.join(sorted(caps - old_caps))}")
+        prev_send = before.send if before is not None else SendRules()
+        if SEND_ORDER[profile.send.mode] > SEND_ORDER[prev_send.mode]:
+            was, now = prev_send.mode.replace("_", " "), profile.send.mode.replace("_", " ")
+            out.append(f"{label}sending changes from {was} to {now}")
+        new_recipients = set(profile.send.recipients) - set(prev_send.recipients)
+        if profile.send.mode == "allowlist" and new_recipients:
+            out.append(f"{label}mail to {', '.join(sorted(new_recipients))} may be sent without asking")
+    if old is None or (new.save_folder and new.save_folder != old.save_folder):
+        if new.save_folder:
+            out.append(f"attachments are saved into {new.save_folder}")
+    return out
+
+
+def _mailboxes_wider(old: MailboxRule, new: MailboxRule) -> bool:
+    if old.mode == "all_except" and new.mode == "all_except":
+        return not set(new.names) >= set(old.names)  # a name removed from the hidden list
+    if old.mode == "only" and new.mode == "only":
+        return not set(new.names) <= set(old.names)  # a name added to the visible list
+    return new.mode == "all_except"  # only -> all_except opens unlisted mailboxes; the reverse narrows
