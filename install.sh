@@ -1,0 +1,44 @@
+#!/bin/bash
+# Installs mailgate for the current user on a Mac and walks through the first setup.
+#   curl -LsSf https://raw.githubusercontent.com/pablogiaccaglia/mailgate/main/install.sh | bash
+# or, from a clone:  ./install.sh --from .
+# It installs uv if missing, installs the mailgate commands, writes the policy with `mailgate setup`, registers the
+# server in the agent clients found on this Mac, and runs `mailgate doctor`. It never changes macOS privacy
+# settings; it says which ones to change.
+set -euo pipefail
+
+SOURCE="git+https://github.com/pablogiaccaglia/mailgate"
+if [ "${1:-}" = "--from" ] && [ -n "${2:-}" ]; then SOURCE="$(cd "$2" && pwd)"; fi
+
+if [ "$(uname)" != "Darwin" ]; then echo "mailgate works only on macOS, where Apple Mail runs."; exit 1; fi
+
+if ! command -v uv >/dev/null 2>&1; then
+  echo "Installing uv (the Python tool installer mailgate uses)…"
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+
+echo "Installing mailgate from $SOURCE…"
+uv tool install --force --python 3.12 "$SOURCE"
+BIN="$(uv tool dir --bin)"
+export PATH="$BIN:$PATH"
+
+echo
+echo "Step 1 of 3: choose what AI agents may do in each Mail account."
+mailgate setup
+
+echo
+echo "Step 2 of 3: register mailgate in the agent apps found on this Mac."
+if command -v claude >/dev/null 2>&1; then mailgate install claude-code --scope user || true; fi
+if command -v codex >/dev/null 2>&1; then mailgate install codex || true; fi
+if [ -d "/Applications/Claude.app" ]; then mailgate install claude-desktop || true; fi
+
+echo
+echo "Step 3 of 3: check."
+mailgate doctor || true
+cat <<'MSG'
+
+If doctor reports that Mail's index cannot be read, give Full Disk Access to the app that runs your agent
+(System Settings > Privacy & Security > Full Disk Access): your terminal for Claude Code and Codex, or the Claude
+app. The first time an agent uses mailgate, macOS asks whether that app may control Mail: answer Allow.
+MSG

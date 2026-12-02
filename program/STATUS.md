@@ -91,9 +91,9 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|---|
 | 4.1 | `mailgate setup` and `mailgate policy show` | done | `cli.py`: setup asks per account for a preset (or takes `--account NAME=PRESET --yes`), pins Mail's account identifier, writes the policy atomically with mode 600 after validating it; `policy show` prints a table, `policy check` validates |
 | 4.2 | `mailgate doctor` | done | Run on the development Mac: policy, Mail scripting, Full Disk Access, which apps may control Mail (terminals flagged), the old apple-mail plugin in Claude Code and Codex, and registration in each client |
-| 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | doing | `install claude-code` (through `claude mcp add`), `install codex` (appends one `[mcp_servers.mailgate]` block), `install claude-desktop` (keeps other servers); tested on temporary config files and with `--dry-run`. Not yet run on Pablo's Codex or desktop config; the plugin and marketplace manifest is still to write |
+| 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | doing | Installers for Claude Code, Codex and the Claude desktop app, tested on temporary config files and with `--dry-run`; `.claude-plugin/plugin.json` and `marketplace.json` written (server through `uvx` from the GitHub repository, usable once it is public). Waiting: a real Codex registration and a `codex exec` check, which change Pablo's Codex config |
 | 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | blocked | Pablo installs the Claude desktop app |
-| 4.5 | One-command installer for a Mac with nothing installed | todo | |
+| 4.5 | One-command installer for a Mac with nothing installed | done | `install.sh` (uv if missing, `uv tool install`, setup, install for the clients found, doctor, privacy-setting instructions). Checked: `uv tool install` into a temporary folder gives working `mailgate` and `mailgate-mcp`, and the wheel holds all 11 Mail scripts. The `curl … | bash` route works only once the repository is public |
 
 ### Phase 5: settings screen
 

@@ -1,0 +1,13 @@
+{
+  "name": "mailgate",
+  "version": "0.0.1",
+  "description": "Apple Mail for agents within limits the mailbox owner sets: read, draft, send, organise, per account and mailbox",
+  "author": {"name": "Pablo Giaccaglia"},
+  "license": "MIT",
+  "mcpServers": {
+    "mailgate": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/pablogiaccaglia/mailgate", "mailgate-mcp"]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "mailgate",
+  "owner": {"name": "Pablo Giaccaglia"},
+  "plugins": [
+    {"name": "mailgate", "source": "./", "description": "Policy-limited Apple Mail for agents"}
+  ]
+}

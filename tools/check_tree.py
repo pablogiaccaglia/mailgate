@@ -32,8 +32,8 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-
 EMAIL_DOMAINS_ALLOWED = ("example.com", "example.org", "example.net", "example.invalid", "anthropic.com")
 # Files allowed to mention the patterns as examples.
 ALLOW = {"tools/check_tree.py"}
-# The copyright line names the author on purpose.
-NAME_ALLOWED_IN = {"LICENSE"}
+# The copyright line and the plugin manifests' author fields name the author on purpose.
+NAME_ALLOWED_IN = {"LICENSE", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"}
 
 
 def published_files() -> list[Path]:
