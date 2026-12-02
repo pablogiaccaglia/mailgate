@@ -37,7 +37,7 @@ open, because the test account cannot send mail at the moment (step 0.3).
 
 ## Steps
 
-States are `todo`, `doing`, `done` and `blocked`.
+States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 ### Phase 0: foundation and spikes
 
@@ -46,8 +46,8 @@ States are `todo`, `doing`, `done` and `blocked`.
 | 0.1 | Repository skeleton: licence, `pyproject.toml`, `CLAUDE.md`, this file, `tools/check_tree.py`; private GitHub repository | done | commit 6dbea87; tree check reads 6 account identities from Mail and rejects a probe file holding a real address |
 | 0.2 | Read-speed measurements on a 86,525-message inbox and a 4,183-message one, one query at a time on an idle Mail; decide whether script reads are enough or search needs Mail's index | done | Scripts: 42 s for the newest 50 on the large inbox. Index: 0.05-0.3 s for every listing and search tried. Decision: reads from the index ("Read path" below) |
 | 0.3 | Compare AppleScript and JavaScript for Automation on argument passing, structured output and bulk reads; check in the test mailbox whether a message id survives a move | done | JXA chosen ("Scripts" below). On Gmail the id survives a move, but the scripted move kept the INBOX label ("Moves on Gmail" below). Non-Gmail IMAP not tested: no writable account |
-| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | todo | |
-| 0.5 | Write the design spec in `docs/design.md` from the plan and the spike results | todo | |
+| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | moved | Folded into step 3.1, where the dialog is built, so Pablo is interrupted once (default, 2 Dec) |
+| 0.5 | Write the design spec in `docs/design.md` from the plan and the spike results | done | `docs/design.md`: parts, policy format, visibility rule (every mailbox of a message must be visible; Gmail labels count, All Mail only for archived mail), handles, read path, tools, sending, audit |
 
 ### Phase 1: policy core and read tier
 
