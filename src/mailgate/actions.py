@@ -312,6 +312,8 @@ class Actions:
         msg = self.backend.message(s.row, 200_000)
         if "[cut by mailgate:" in msg.text:
             raise Refused("the draft is too long to send through mailgate; send it from Mail")
+        if msg.attachments:
+            raise Refused("the draft has attachments, which mailgate cannot send; send it from Mail")
         to = [_bare(a) for a in msg.to]
         cc = [_bare(a) for a in msg.cc]
         bcc = [_bare(a) for a in msg.bcc]
@@ -331,7 +333,12 @@ class Actions:
                 lines.append(f"Cc: {', '.join(cc)}")
             if bcc:
                 lines.append(f"Bcc: {', '.join(bcc)}")
-            lines += [f"Subject: {s.subject}", "", msg.text[:600] + ("…" if len(msg.text) > 600 else "")]
+            shown = 600
+            lines += [f"Subject: {s.subject}", ""]
+            if len(msg.text) > shown:
+                lines.append(f"[The text has {len(msg.text)} characters; the first {shown} are shown. Open the draft"
+                             " in Mail to read all of it before sending.]")
+            lines.append(msg.text[:shown] + ("…" if len(msg.text) > shown else ""))
             if outside and rules.mode == "allowlist":
                 lines.insert(0, f"Not on your list of recipients: {', '.join(outside)}\n")
             choice = self._ask("An AI agent wants to send this email", "\n".join(lines), "Send")

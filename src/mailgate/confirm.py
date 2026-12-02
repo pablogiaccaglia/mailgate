@@ -17,7 +17,10 @@ DIALOG_SECONDS = 120
 
 def ask(title: str, text: str, confirm_label: str, seconds: int = DIALOG_SECONDS) -> str:
     """Show the dialog and return "confirm", "cancel" or "timeout" (any failure counts as "cancel")."""
-    cmd = ["osascript", str(SCRIPT_DIR / "confirm.applescript"), title, text[:1800], confirm_label, str(seconds)]
+    if len(text) > 1800:
+        # Never cut silently: the header lines (sender, recipients) come first, so only the body end is lost.
+        text = text[:1700] + "\n[…shortened for this dialog]"
+    cmd = ["osascript", str(SCRIPT_DIR / "confirm.applescript"), title, text, confirm_label, str(seconds)]
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=seconds + 15)
         choice = json.loads(res.stdout).get("choice") if res.returncode == 0 else "cancel"

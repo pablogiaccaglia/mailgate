@@ -398,3 +398,20 @@ def test_trash_needs_the_capability(mail):
     with pytest.raises(Refused, match="may not move to Trash"):
         acts.trash([h(mail, "inbox")])
     assert asker.asked == []
+
+
+def test_a_draft_with_attachments_is_not_sent(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm"))
+    handle = a_draft(acts)
+    row = int(handle.split("-")[1])
+    mail.messages_[row].attachments = (Attachment("photo.jpg", "image/jpeg", 10),)
+    with pytest.raises(Refused, match="has attachments"):
+        acts.send(handle)
+    assert asker.asked == [] and mail.sent == []
+
+
+def test_dialog_says_when_the_text_is_longer_than_shown(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm"))
+    handle = acts.draft("Work", ["bob@example.com"], "Long", "word " * 400)["handle"]
+    acts.send(handle)
+    assert "2000 characters; the first 600 are shown" in asker.asked[0][1]
