@@ -1,0 +1,272 @@
+# mailgate program status
+
+mailgate is an MCP server (the protocol that agent clients such as Claude Code, Codex and the Claude desktop
+app use to call tools) that gives AI agents access to Apple Mail on macOS within limits the mailbox owner sets:
+which actions are allowed (read, draft, send, organise, trash) and which accounts and mailboxes are visible.
+This file is the single place where the plan, its progress, the decisions and the open questions live. Resume
+any session from here, and from `program/LOCAL.md` for the private facts it leaves out.
+
+## Where things stand (2 Dec 2026)
+
+The project started on 2 Dec 2026. The audit of the existing tools and the online research are done and their
+findings are recorded below. The repository skeleton exists. Phase 0 (spikes that decide the read path and the
+script language) is in progress.
+
+## Decisions
+
+| Topic | Decision | Source |
+|---|---|---|
+| Users | A tool for everyone: a settings screen for people who do not edit files, a policy file and a command line for technical users, and both install routes (installed by someone else, self-install). | Pablo, 2 Dec |
+| Clients | First version: Claude Code, Codex and the Claude desktop app. ChatGPT is a later phase, after a test of OpenAI's tunnel on a real account. | Pablo, 2 Dec |
+| Threat model | Agent mistakes and agents misled by mail content (prompt injection). | Pablo, 2 Dec |
+| Enforcement | Plugin-style first: the client starts the gateway, written in Python. A signed helper app that holds the macOS consent for Mail is a later phase, after a small test proves how macOS attributes that consent. | Pablo, 2 Dec |
+| Audience | Public open source under the MIT licence. The repository stays private until Pablo approves the release. | Pablo, 2 Dec |
+| Write tests | Only on one designated test account, inside its mailbox `mailgate-test`; test sends go only to that account's own address. The account is named in `program/LOCAL.md`. | Pablo, 2 Dec |
+| Desktop route | Pablo installs the Claude desktop app on the development Mac when that phase starts. | Pablo, 2 Dec |
+| Name | `mailgate` is the working name for repository, package, command and server; it can change before release. | default |
+| Stack | Python 3.12 or later, uv, hatchling, `mcp>=2.3,<3` with `MCPServer` over stdio, pytest, ruff: the stack of the author's other MCP tools. | default |
+| Policy format | JSON at `~/.config/mailgate/policy.json`, mode 600, written atomically under a lock, re-read when it changes. | default |
+| Tool exposure | Tools whose capability the active profile does not grant anywhere are not registered at all. Annotations such as `readOnlyHint` are set accurately but never relied on. | default |
+| Message selection | Every tool takes message handles returned by search or thread tools; no tool selects a message by subject text. | default |
+| Send default | `draft_only`: no send tool exists unless the policy turns sending on. | default |
+
+## Steps
+
+States are `todo`, `doing`, `done` and `blocked`.
+
+### Phase 0: foundation and spikes
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 0.1 | Repository skeleton: licence, `pyproject.toml`, `CLAUDE.md`, this file, `tools/check_tree.py`; private GitHub repository | doing | |
+| 0.2 | Read-speed measurements on a 86,525-message inbox and a 4,183-message one, one query at a time on an idle Mail; decide whether script reads are enough or search needs Mail's index | todo | |
+| 0.3 | Compare AppleScript and JavaScript for Automation on argument passing, structured output and bulk reads; check in the test mailbox whether a message id survives a move | todo | |
+| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | todo | |
+| 0.5 | Write the design spec in `docs/design.md` from the plan and the spike results | todo | |
+
+### Phase 1: policy core and read tier
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 1.1 | Policy schema, loader and evaluator, fail closed; decisions stored as fixture vectors in `tests/vectors/` | todo | |
+| 1.2 | Gate and message handles | todo | |
+| 1.3 | Backend interface and the in-memory fake | todo | |
+| 1.4 | Script backend: accounts and mailboxes | todo | |
+| 1.5 | Search and listing inside the scope, with paging | todo | |
+| 1.6 | Message read and the sanitiser | todo | |
+| 1.7 | Threads and attachment listing | todo | |
+| 1.8 | MCP server: registration by policy, `mail_policy`, audit log | todo | |
+| 1.9 | Live read checks with a policy that exposes two accounts; every other account must be invisible through every tool | todo | |
+| 1.10 | Register in Claude Code as `mailgate` beside the old plugin; a fresh session sees only the allowed tools | todo | |
+
+### Phase 2: flags, organising, drafts, attachments (test account only)
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 2.1 | Journal, then `mail_mark` and `mail_move` with undo | todo | |
+| 2.2 | `mail_create_mailbox` | todo | |
+| 2.3 | `mail_draft`, `mail_draft_reply`, `mail_draft_forward`, `mail_drafts`, plain text | todo | |
+| 2.4 | `mail_save_attachment` into the policy's folder only | todo | |
+| 2.5 | Live write checks in `mailgate-test` of the test account | todo | |
+
+### Phase 3: send and trash
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 3.1 | Confirmation dialog and the three send modes | todo | |
+| 3.2 | Recipient patterns and the hourly cap | todo | |
+| 3.3 | `mail_send` and `mail_trash`, with forced interaction in Claude Code | todo | |
+| 3.4 | Live checks: sends only to the test address; a message carrying instructions must not lead to a send without the dialog | todo | |
+
+### Phase 4: setup for people and the three clients
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 4.1 | `mailgate setup` and `mailgate policy show` | todo | |
+| 4.2 | `mailgate doctor` | todo | |
+| 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | todo | |
+| 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | blocked | Pablo installs the Claude desktop app |
+| 4.5 | One-command installer for a Mac with nothing installed | todo | |
+
+### Phase 5: settings screen
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 5.1 | Local page opened by `mailgate settings`: accounts and mailboxes, preset per account and profile, send mode and recipients, recent activity | todo | |
+| 5.2 | A change that widens access asks for confirmation in a native dialog before it is saved | todo | |
+| 5.3 | Check the screen in the browser, screenshots in the docs | todo | |
+
+### Phase 6: fast reads (only if step 0.2 shows script reads are too slow)
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 6.1 | Search and listing from Mail's index database, read-only, same scope checks, script fallback | todo | |
+
+### Phase 7: documentation, audit, release
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 7.1 | README with separate getting-started paths, the guarantee table and the threat model | todo | |
+| 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | todo | |
+| 7.3 | Public release v0.1.0 | blocked | Pablo's go |
+| 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
+
+### Phase 8: signed helper (later)
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 8.1 | Minimal signed helper started by launchd: does it receive its own Automation consent for Mail? | blocked | Pablo clicks the consent prompt |
+| 8.2 | Compiled helper takes over script execution and the policy, checked against the fixture vectors | todo | |
+
+### Phase 9: ChatGPT (later)
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 9.1 | Test OpenAI's Secure MCP Tunnel wrapping the stdio server with a real ChatGPT account | blocked | a ChatGPT account on the right plan |
+
+## What only Pablo can do
+
+| Needed for | What | State |
+|---|---|---|
+| Step 4.4 | Install the Claude desktop app on the development Mac | waiting |
+| Step 7.3 | Go for the public repository and release | waiting |
+| Step 7.4 | Access to the first users' Macs; go to disable the old plugin in his own sessions | waiting |
+| Step 8.1 | Click the macOS consent prompt; decide on the paid Apple Developer Program (99 USD per year) for distribution | waiting |
+| Step 9.1 | A ChatGPT account on the plan the first user has | waiting |
+
+## Design
+
+The full design is in the approved plan and moves to `docs/design.md` at step 0.5. Its main points:
+
+- **Parts.** `policy` (validated file, pure decisions), `gate` (the single point every call passes: authorise,
+  resolve handles, filter results, audit), `backend` (Mail operations behind an interface: scripts, an
+  in-memory fake for tests, later a helper or index reader), `tools`, `sanitize` (plain text, remote images
+  and hidden text removed, length capped), `confirm` (native macOS dialog, timeout counts as no), `audit` and
+  `journal` (log of every call; record before each change so moves and flags can be undone), `cli`,
+  `settings`.
+- **Capabilities.** `read`, `save` (attachments into one named folder), `flag`, `organize` (move, create
+  mailbox), `draft`, `send`, `trash`. `mail_policy` is always present and reports what is allowed. No tool for
+  permanent delete, emptying the Trash, Mail rules or whole-mailbox export in the first version.
+- **Presets.** Read only; Read and draft; Assistant (read, flag, organise, draft, save); Full (everything, with
+  confirmed send).
+- **Send modes.** `draft_only` (default, no send tool), `confirm` (native dialog for every send), `allowlist`
+  (recipients matching the policy's patterns go through, any other send asks). An hourly cap applies in every
+  mode; in Claude Code send and trash tools also force a prompt.
+- **Scope.** Unlisted accounts are invisible; mailboxes inside a listed account are visible as "all except" or
+  "only"; handles are re-checked on every use; a search without an account covers the visible scope only.
+- **Profiles.** Named profiles selected with `--profile`; a file-level ceiling applies to all of them.
+  Separation between profiles is a convenience, since a client with a shell can pick another profile.
+- **Scripts.** Fixed files; values as arguments only.
+
+What each level enforces:
+
+| Client | Plugin-style gateway (first version) | With the signed helper (phase 8) |
+|---|---|---|
+| Claude desktop app | Tiers, scope, send rules and confirmation are enforced, because the agent has no shell. The Mail consent belongs to the Claude app, so another installed extension that runs scripts would share it; `mailgate doctor` lists such extensions. | Same, and the consent belongs to the helper only. |
+| Claude Code, Codex | Forbidden tools are absent and scope is enforced inside the gateway, which stops mistakes. An agent steered by a malicious mail can still run its own `osascript`, edit the policy file or read the mail files, because the terminal holds the Mail consent and Full Disk Access. | `osascript` from the terminal is refused once the terminal's Mail consent is removed, and the policy lives with the helper. Reading mail files through Full Disk Access and clicking through computer-use tools stay open until those permissions are removed too. |
+| ChatGPT | Not supported. | Depends on the tunnel test (phase 9). |
+
+## Findings to carry forward
+
+### The Apple Mail plugin in common use
+
+`apple-mail-mcp` 3.1.2 by Patrick Freyer (MIT, github.com/patrickfreyer/apple-mail-mcp; upstream at 3.4.0 on
+2 Dec 2026) is a Python server of about 5,900 lines that builds AppleScript text and pipes it to
+`osascript -`. It exposes 26 tools; every tool takes the account and mailbox as free text. Its `--read-only`
+flag removes three send tools only; drafts, moves, deletes, exports and attachment saves stay, and in 3.1.2
+the guard on sending a draft reads a value copied at import time, so by reading the code it never fires
+(fixed upstream in 3.4.0). Behaviour mailgate must not copy:
+
+- compose and reply send by default and forward always sends; caps and `dry_run` are arguments the agent sets;
+- reply, forward, draft send, delete and attachment save act on the first message whose subject contains a
+  keyword, so a loose keyword hits the wrong message;
+- HTML send, reply and forward paste through the clipboard and send keystrokes to whichever app is frontmost;
+- one draft tool writes a file to any path the user can write;
+- one listing tool ignores its account argument in text mode and walks every account.
+
+### macOS consent
+
+macOS records Automation consent (permission for one app to control another) per controlling app and target
+app. A process started from a terminal acts under the terminal's consent, so a client-started server and any
+`osascript` the agent runs from its shell are the same caller to macOS. Mail's scripting dictionary has no
+access group that allows reading without sending, so macOS cannot express read-only by itself. Reading
+`~/Library/Mail` needs Full Disk Access, which terminals used by developers often hold. A helper started by
+launchd with its own bundle identifier is reported to receive its own consent (forum and blog evidence, and
+`dastrobu/mail-mcp` in practice); Apple does not document it. Inside such a helper scripts must run through
+NSAppleScript, because a spawned `osascript` may be attributed elsewhere, and the helper must be a compiled
+binary, because consent given to a general interpreter would serve any script handed to it.
+
+### Existing tools and official connectors
+
+No existing Apple Mail MCP server combines action tiers with an account and mailbox scope, none has a
+recipient allow-list, and all keep their policy where the agent's shell can edit it. The closest are
+`sweetrb/apple-mail-mcp` (modes `full`, `no_send`, `read_only`), `s-morgan-jeffries/apple-mail-fast-mcp`
+(read-only flag, confirmation forms for send and delete) and `0xalexb/apple-mail-mcp` (every mailbox denied
+until listed; no draft or send). `imdinu/apple-mail-mcp` reads Mail's index database directly and reports
+about 5 ms to list 50 messages on a 73,000-message store.
+
+Users know permission tiers from Gmail (`readonly`, `metadata`, `compose`, `send`, `modify`, full access) and
+Microsoft Graph (Mail.Read, Mail.ReadWrite for drafts and organising, Mail.Send). Graph keeps drafting separate
+from sending; Gmail does not. Neither offers a per-folder scope.
+
+### Clients
+
+| Client | Reaches a server on the Mac | Useful for enforcement |
+|---|---|---|
+| Claude Code | Yes, stdio or local HTTP | `_meta["anthropic/requiresUserInteraction"]: true` forces a prompt on every call of a tool, even in auto mode. Permission rules match tool names, not arguments. |
+| Codex CLI | Yes, stdio or HTTP | Per-server tool lists; an approval mode that prompts for tools not marked read-only. |
+| Claude desktop app | Yes, stdio via `claude_desktop_config.json` or a `.mcpb` extension | Support for confirmation forms is unconfirmed. |
+| ChatGPT | No, remote servers only | Write actions need a Business, Enterprise or Edu plan. OpenAI's Secure MCP Tunnel can wrap a stdio server from the Mac; plan eligibility is not published. |
+| claude.ai web and mobile | No, public HTTPS only | Out of scope. |
+
+### Threats
+
+An agent that holds private data, reads untrusted content and has an outbound channel can be steered by an
+email into leaking the data (the "lethal trifecta"; EchoLeak, CVE-2025-32711, and ShadowLeak are real cases
+against mail assistants). Removing send does not remove the outbound path: forwarding rules, attachment
+export, other messaging tools and web fetches also carry data out. The controls adopted: tools removed rather
+than prompts relied on, draft instead of send by default, a recipient allow-list enforced in the server,
+approval outside the model for irreversible actions, out-of-scope accounts and mailboxes hidden, plain text
+returned with remote images stripped, an audit log.
+
+### Read speed through AppleScript
+
+Measured on the development Mac (macOS 15.6, six accounts) on 2 Dec 2026, through `osascript`:
+
+| Query | 4,183-message IMAP inbox | 86,525-message Gmail inbox |
+|---|---|---|
+| Count messages of every inbox (six accounts together) | 59 s in total | |
+| Subject, date and id of the newest 50 messages | 2.9 s | no answer in 100 s |
+| One message by id (`whose id is`) | 0.33 s | no answer in 100 s |
+| Count by subject (`whose subject contains`) | 0.96 s | no answer in 100 s |
+| Count received in the last 7 days | 1.35 s | 97 s, returned 0 |
+
+The large-inbox numbers are provisional, because they ran right after a walk of every mailbox that was stopped
+at 90 s on the caller's side but may have kept running inside Mail, and Mail answers script requests one at a
+time. Step 0.2 repeats them one at a time. Two consequences already hold: one slow request blocks every later
+one, so each request must be bounded by construction; and search on a mailbox of this size probably needs
+Mail's index database.
+
+### Patterns reused from the author's other tools
+
+- A single gate that every request passes and that fails closed; config that rejects unknown keys; policy
+  re-read when the file changes; a journal written and synced before each write; atomic locked file writes; a
+  `tool()` wrapper that turns expected errors into readable refusals; tests on an in-memory fake.
+- `*_untrusted` field names for text that came from outside, so the agent reads mail content as data.
+- A tree check before every push and an audit file before every release.
+
+## Open items
+
+- The large-inbox timings (step 0.2).
+- Whether a message id survives a move between mailboxes (step 0.3); handles depend on it.
+- Whether the Claude desktop app shows MCP confirmation forms; the native dialog does not depend on it.
+
+## Open questions
+
+None at the moment.
+
+## Log
+
+- 2 Dec 2026: audit of the installed plugin, the macOS consent records and the author's own MCP tools; online
+  research on existing servers, official connectors, client connectivity, gateways and threats; decisions taken
+  with Pablo; plan approved; repository created.

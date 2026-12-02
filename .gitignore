@@ -1,0 +1,28 @@
+# Python and tooling
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Private notes and local configuration: never commit
+program/LOCAL.md
+config.local.json
+.env
+.env.*
+*.token
+
+# Mail content: never commit
+*.eml
+*.emlx
+*.mbox
+*.partial.emlx
+exports/
+out/
+
+# Local scratch
+scratch/
+.DS_Store
