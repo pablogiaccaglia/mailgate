@@ -11,9 +11,9 @@ any session from here, and from `program/LOCAL.md` for the private facts it leav
 Phases 1 to 3 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
 moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
 is checked on the real Mail of the development Mac, changes only on the test account. Sending behind a confirmation
-dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension. Live checks on the
-Aruba (IMAP) account found that drafts do not save there and that composing through Mail's scripting leaves hidden
-compose messages open in Mail; the way forward waits for Pablo (Open questions).
+dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension. Changes are now
+checked live on both a Gmail and an IMAP (Aruba) account; drafts and sends use a visible compose window, which
+saves on Aruba and leaves nothing open in Mail. Sending on Aruba still needs a live check with Pablo clicking.
 
 ## Decisions
 
@@ -36,6 +36,7 @@ compose messages open in Mail; the way forward waits for Pablo (Open questions).
 | Script language | JavaScript for Automation, values through `argv`, JSON output; AppleScript only where JXA has a defect for an operation. | default, 2 Dec |
 | IMAP write tests | A second test target: a folder `mailgate-test` in an IMAP account of Pablo's (named in `program/LOCAL.md`); sends only to that account's own address; its other folders stay read-only for tests. | Pablo, 2 Dec |
 | First user's client | The Claude desktop app, so the desktop extension and a settings screen opened by double-click are on the critical path. | Pablo, 2 Dec |
+| Composing | Drafts and sends go through Mail's scripting with a visible compose window (about a second on screen); no account passwords are handled by mailgate. | Pablo, 2 Dec |
 | Codex registration | mailgate registered in Pablo's Codex with the read-only profile (a backup of the config is kept in /tmp); a `codex exec` run saw the seven read tools and no send tool. | Pablo, 2 Dec |
 | Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
 | Full Disk Access | Required for the app that runs mailgate, including the Claude desktop app; no script path for listing. Setup asks for it, the README states that it is a broad permission. | Pablo, 2 Dec |
@@ -78,7 +79,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 2.2 | `mail_create_mailbox` | done | Nested creation checked live; the mailbox list now comes from Mail (`scripts/mailboxes.js`) because the index lists only mailboxes that hold a message |
 | 2.3 | `mail_draft`, `mail_draft_reply`, `mail_draft_forward`, `mail_drafts`, plain text | done | Live: draft 1.5 s, reply draft 0.8 s, both found again by handle and read back. Reply and forward drafts are built by mailgate (Mail's reply and forward save nothing without a window) |
 | 2.4 | `mail_save_attachment` into the policy's folder only | done | From the message file, or through Mail for undownloaded attachments; hostile names stay in the folder, no overwrite. Not yet checked live: no message with an attachment in the test mailbox (comes with phase 3's test sends) |
-| 2.5 | Live write checks in `mailgate-test` of the test account | done | `tests/test_live_write.py` (marker `live_write`, `MAILGATE_TEST_ACCOUNT`), 6 pass; the runner refuses changes to any other account during the run |
+| 2.5 | Live write checks in `mailgate-test` of the test account | done | `tests/test_live_write.py`, 6 pass on the Gmail test account and 6 on the Aruba folder (`MAILGATE_TEST_DRAFTS=Drafts`): on Aruba a move really moves (0.4 s there, 0.1 s back) and drafts save (1.4 s); no compose message stays open |
 
 ### Phase 3: send and trash
 
@@ -348,19 +349,20 @@ had the same value), so it identifies a message across mailboxes and accounts. H
   created by `draft.applescript` carry the test account as sender. Phase 3 must check the From of every test send
   before trusting a send path.
 
-### Drafts on the IMAP account, and compose messages that never close (2 Dec 2026, evening)
+### Drafts and sends through visible compose windows (2 Dec 2026, evening)
 
-- **Drafts do not save on the Aruba account.** Seven drafts created by `draft.applescript` for the Aruba account
-  (five seed drafts, one probe with `close … saving yes` after a 1 s delay) never reached Mail's index or the
-  account's Drafts mailbox. The same script saves drafts on the Gmail test account within seconds. The cause is
-  unknown; candidates: Mail saves a hidden outgoing message only on Gmail-style accounts, the account's setting for
-  where drafts are stored, or a save that needs a visible window.
-- **Compose messages pile up in Mail.** Every `make new outgoing message` from the draft and send scripts stays
-  open, hidden, in Mail: 18 were open after today's tests, all with test subjects. `close … saving no`, `delete` and
-  making one visible before closing all left the count at 18. They disappear when Mail quits (Mail may then ask
-  whether to save them). Any design that composes through Mail's scripting leaks one hidden message per draft or
-  send until Mail restarts.
-- Both block step 2.5 on IMAP and change how drafts and sends should be made; the options are in Open questions.
+A draft composed in a hidden window (`visible:false`) never reached the Aruba account's Drafts (seven tries), and
+Mail cannot close a hidden outgoing message: each draft or send left one open until Mail quit (18 after the day's
+tests, cleared when Mail restarted). The same draft composed in a visible window saved to Aruba's Drafts at once,
+with Mail's draft marker, and closed cleanly. The draft and send scripts now use a visible compose window, which
+shows for about a second per draft. After a full live write run on both test accounts, Mail had no open compose
+message. Whether the hidden-window failure on Aruba came from the hidden window or from Mail's state before the
+restart was not separated; the visible window is kept for both reasons.
+
+Pablo asked to follow the original Apple Mail connector's approach (Mail's scripting) rather than handle account
+passwords; that connector also composes through Mail and opens visible windows for reply, forward and formatted
+mail. Mail's own passwords for Internet Accounts are not in the Keychain items other programs can read (no item for
+the Aruba servers), so direct IMAP and SMTP would have needed the person to type the password.
 
 ### Mailbox names on servers that nest folders in the inbox
 
@@ -385,6 +387,7 @@ internal for finding message files.
   right address. Candidate explanations: Mail's state before the new sign-in, or the spike script's sender value.
   `mail_send` reports any mismatch, so a recurrence shows in its answer.
 - Live check of `mail_save_attachment` waits for a test message with an attachment (phase 3).
+- A live send on the Aruba account (needs Pablo to click the dialog).
 - The live send of step 3.4 was seen in the test account's Sent (right From) but not in its inbox within two
   minutes. Gmail may file self-addressed mail under Sent only; not checked further.
 
@@ -394,11 +397,7 @@ internal for finding message files.
 
 ## Open questions
 
-- Pablo: drafts and sends through Mail's scripting fail on the Aruba account and leave hidden compose messages
-  open in Mail. Options: (a) compose in a visible window that opens and closes on screen, if that saves on Aruba;
-  (b) mailgate writes drafts and sends over IMAP and SMTP itself, with the account's password read from the
-  Keychain (works the same on every account, larger change, a Keychain prompt per account); (c) support drafts and
-  sends on Gmail only for now.
+None at the moment.
 
 ## Log
 

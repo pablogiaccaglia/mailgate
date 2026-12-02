@@ -29,14 +29,28 @@ def ctx():
         pytest.skip("set MAILGATE_TEST_ACCOUNT to the Mail account the write checks may change")
     os.environ["MAILGATE_ONLY_WRITE_ACCOUNT"] = account
     caps = ["read", "flag", "organize", "draft"]
+    grant: dict = {"capabilities": caps}
+    drafts = os.environ.get("MAILGATE_TEST_DRAFTS", "").strip()
+    if drafts:
+        # For an account with real mail (the IMAP checks): only the test mailbox and Drafts are visible.
+        grant["mailboxes"] = {"mode": "only", "names": [TEST_BOX, drafts]}
     policy = parse_policy({
         "version": 1,
         "accounts": {account: {"max": caps}},
         "default_profile": "live",
-        "profiles": {"live": {"accounts": {account: {"capabilities": caps}}}},
+        "profiles": {"live": {"accounts": {account: grant}}},
     })
     gate = Gate(policy, AppleMail())
-    yield gate, Actions(gate), account
+    actions = Actions(gate)
+    if drafts and not gate.search(account=account, mailbox=TEST_BOX, page_size=1):
+        # Seed the test mailbox with a message of our own: a draft to the account itself, moved out of Drafts.
+        seed = actions.draft(account, [account], f"mailgate-test seed {time.strftime('%H%M%S')}",
+                             "Seed message for the mailgate live write checks.")
+        if not seed["handle"]:
+            pytest.exit("the seed draft did not appear; stopping instead of retrying for every test")
+        moved = actions.move([seed["handle"]], TEST_BOX)
+        print("seeded:", moved[0]["outcome"])
+    yield gate, actions, account
     os.environ.pop("MAILGATE_ONLY_WRITE_ACCOUNT", None)
 
 
@@ -99,6 +113,9 @@ def test_move_reports_what_the_index_shows(ctx):
         assert "still in" in out[0]["outcome"]
     else:
         assert out[0]["outcome"] == "moved"
+        back = timed("move back", lambda: actions.move([out[0]["new_handle"]], TEST_BOX))
+        print(back[0]["outcome"], back[0]["mailboxes"])
+        assert back[0]["outcome"] == "moved" and back[0]["mailboxes"] == [TEST_BOX]
 
 
 def test_draft_and_reply_draft(ctx):
