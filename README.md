@@ -33,7 +33,7 @@ limits hold depends on whether the agent also has a shell on the same Mac.
 
 | Agent app | What the policy guarantees |
 |---|---|
-| Claude desktop app | Every limit holds as long as the agent has neither a shell nor a tool that controls the screen: mailgate is then its only way to Mail. A computer-use tool can click in Mail directly, including on mailgate's own confirmation dialogs, so leave Mail out of what such a tool may control. macOS gives the permission to control Mail (and Full Disk Access) to the Python interpreter that runs mailgate, so any other program run by that interpreter shares it. |
+| Claude desktop app | Every limit holds as long as the agent has neither a shell nor a tool that controls the screen: mailgate is then its only way to Mail. A computer-use tool can click in Mail directly, including on mailgate's own confirmation dialogs, so leave Mail out of what such a tool may control. macOS gives the permission to control Mail (and Full Disk Access) to the Python interpreter that runs mailgate, so any other program run by that interpreter shares it. With the desktop extension that interpreter is the app's own copy of Python, which other desktop extensions on the same Python version can also use. |
 | Claude Code, Codex | Forbidden tools are absent and the scope is enforced inside mailgate, which stops mistakes. An agent determined to go around mailgate can still use its shell: run its own scripts against Mail, read the mail files, or edit the policy file, because the terminal holds the same macOS permissions. `mailgate doctor` says which apps hold them. |
 | ChatGPT | Not supported: ChatGPT reaches only servers on the internet, not one on the Mac. |
 
@@ -94,7 +94,8 @@ mailgate doctor                             # checks Mail, permissions, the poli
 
 The Claude desktop app can also take mailgate as a desktop extension instead of the entry that
 `mailgate install claude-desktop` writes into its configuration file. Build it with
-`uv run python tools/build_mcpb.py` from a clone (it writes `dist/mailgate-<version>.mcpb`), open the file with the
+`uv run python tools/build_mcpb.py` from a clone (it packs the files of the last commit into
+`dist/mailgate-<version>.mcpb`), open the file with the
 Claude app and click Install. The app downloads its own copy of Python and mailgate's dependencies. The extension's
 settings take the name of a policy profile, and an empty field means the default profile. The policy itself still
 comes from `mailgate setup` or the settings page, and `mailgate access` names the extension's Python as the program
@@ -238,7 +239,8 @@ agent app to restart, because the app keeps the tool list it received when it st
 - **Sent text is the text the dialog shows.** mailgate sends the draft's plain text with invisible characters
   removed, so joined emoji and the zero-width joiners some scripts need lose those characters.
 - **Full Disk Access is a broad permission.** It covers far more than Mail, and every other program run by the same
-  interpreter or terminal shares it. Without it, the scripting fallback searches only the newest 200 messages of
+  interpreter or terminal shares it. The desktop extension's grant belongs to the copy of Python the Claude app downloaded for it, so it
+  has to be given again if the app replaces that copy with a newer one; `mailgate access` names the new one. Without it, the scripting fallback searches only the newest 200 messages of
   each mailbox, not body text, and a Gmail account works only with the default rule (see
   [The policy](#the-policy)).
 - **Mail's index is undocumented.** At start, mailgate checks that every column it uses exists, and it stops with a
@@ -251,6 +253,7 @@ uv sync
 uv run pytest -q                       # unit tests, on an in-memory Mail
 uv run ruff check src tests tools
 uv run python tools/check_tree.py      # before every push: no real addresses, account names, tokens or mail files
+uv run python tools/build_mcpb.py      # the desktop extension, into dist/mailgate-<version>.mcpb
 ```
 
 Tests against the real Mail run only when you switch them on with their pytest marker, and each one acts only in

@@ -252,8 +252,9 @@ def desktop_app_rows() -> list[tuple[str, str, str]]:
     registered = False
     if config.exists():
         try:
-            registered = "mailgate" in json.loads(config.read_text()).get("mcpServers", {})
-        except (json.JSONDecodeError, AttributeError):
+            servers = json.loads(config.read_text()).get("mcpServers")
+            registered = isinstance(servers, dict) and "mailgate" in servers
+        except (OSError, ValueError, AttributeError):
             pass
     name = "Claude desktop app"
     if extension and registered:
@@ -448,13 +449,16 @@ def cmd_install(args) -> int:
     if args.client == "claude-desktop":
         from .settings import desktop_extension_dir
 
-        if desktop_extension_dir(_desktop_extensions()) is not None and not args.replace:
-            print("mailgate is already installed as an extension in the Claude desktop app; pass --replace to"
-                  " register it in the config file as well.")
+        if desktop_extension_dir(_desktop_extensions()) is not None:
+            print("mailgate is already installed as an extension in the Claude desktop app, so the config file"
+                  " needs no entry. Remove the extension first to use the config file instead (with both, the app"
+                  " runs two mailgate servers).")
             return 0
         path = Path(args.config) if args.config else _desktop_config()
         data = json.loads(path.read_text()) if path.exists() else {}
-        servers = data.setdefault("mcpServers", {})
+        if not isinstance(data.get("mcpServers"), dict):
+            data["mcpServers"] = {}
+        servers = data["mcpServers"]
         if "mailgate" in servers and not args.replace:
             print(f"{path} already registers mailgate; pass --replace to overwrite it.")
             return 0

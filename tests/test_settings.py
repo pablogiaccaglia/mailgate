@@ -267,6 +267,7 @@ def test_desktop_interpreter_finds_the_extension_python(tmp_path):
     (base / "local.mcpb.someone.other").mkdir(parents=True)
     ext = base / "local.mcpb.someone.mailgate"
     (ext / ".venv/bin").mkdir(parents=True)
+    (ext / "manifest.json").write_text('{"name": "mailgate"}')
     config = tmp_path / "config.json"
     assert desktop_extension_dir(base) == ext
     assert desktop_extension_dir(tmp_path / "missing") is None
@@ -283,6 +284,7 @@ def test_desktop_interpreter_prefers_the_config_entry(tmp_path):
 
     base = tmp_path / "Claude Extensions"
     (base / "local.mcpb.someone.mailgate/.venv/bin").mkdir(parents=True)
+    (base / "local.mcpb.someone.mailgate/manifest.json").write_text('{"name": "mailgate"}')
     other = tmp_path / "other-python"
     other.write_text("")
     (base / "local.mcpb.someone.mailgate/.venv/bin/python").symlink_to(other)
@@ -293,3 +295,18 @@ def test_desktop_interpreter_prefers_the_config_entry(tmp_path):
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"mcpServers": {"mailgate": {"command": str(command)}}}))
     assert desktop_interpreter(config, base) == os.path.realpath(python)
+
+
+def test_desktop_extension_dir_takes_the_newest_mailgate_folder(tmp_path):
+    from mailgate.settings import desktop_extension_dir
+
+    base = tmp_path / "Claude Extensions"
+    old, new, foreign = base / "local.dxt.old.mailgate", base / "local.mcpb.someone.mailgate", base / "x.mailgate"
+    for folder, name in ((old, "mailgate"), (new, "mailgate"), (foreign, "something-else")):
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps({"name": name}))
+    os.utime(old, (1_000_000, 1_000_000))
+    os.utime(foreign, (2_000_000_000, 2_000_000_000))  # newest, but its manifest names another extension
+    assert desktop_extension_dir(base) == new
+    (base / "no-manifest.mailgate").mkdir()
+    assert desktop_extension_dir(base) == new

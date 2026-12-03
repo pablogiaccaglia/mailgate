@@ -229,6 +229,7 @@ def _desktop_setup(tmp_path, monkeypatch, extension, registered):
     base.mkdir()
     if extension:
         (base / "local.mcpb.someone.mailgate").mkdir()
+        (base / "local.mcpb.someone.mailgate/manifest.json").write_text('{"name": "mailgate"}')
     monkeypatch.setattr(cli, "_desktop_config", lambda: config)
     monkeypatch.setattr(cli, "_desktop_extensions", lambda: base)
 
@@ -256,5 +257,23 @@ def test_install_claude_desktop_leaves_the_config_when_the_extension_exists(tmp_
     config = tmp_path / "claude_desktop_config.json"
     assert cli.main(["install", "claude-desktop", "--config", str(config)]) == 0
     assert "installed as an extension" in capsys.readouterr().out and not config.exists()
+    # --replace overwrites an existing config entry; it does not add a second server beside the extension
     assert cli.main(["install", "claude-desktop", "--config", str(config), "--replace"]) == 0
-    assert config.exists()
+    assert not config.exists()
+
+
+@pytest.mark.parametrize("text", ['{"mcpServers": null}', '{"mcpServers": []}', "not json"])
+def test_doctor_desktop_row_survives_an_odd_config(tmp_path, monkeypatch, text):
+    _desktop_setup(tmp_path, monkeypatch, False, None)
+    (tmp_path / "claude_desktop_config.json").write_text(text)
+    assert cli.desktop_app_rows() == [("warn", "Claude desktop app", "mailgate is not registered")]
+
+
+def test_install_claude_desktop_replaces_a_null_server_list(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "server_command", lambda: ["/opt/mailgate/bin/mailgate-mcp"])
+    _desktop_setup(tmp_path, monkeypatch, False, None)
+    config = tmp_path / "claude_desktop_config.json"
+    config.write_text('{"mcpServers": null, "other": 1}')
+    assert cli.main(["install", "claude-desktop", "--config", str(config)]) == 0
+    data = json.loads(config.read_text())
+    assert data["other"] == 1 and data["mcpServers"]["mailgate"]["command"] == "/opt/mailgate/bin/mailgate-mcp"

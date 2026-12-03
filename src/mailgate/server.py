@@ -408,7 +408,6 @@ def _record_read_path(read_path: str) -> None:
     """Note which read path this server uses and which program runs it, for the settings page's Full Disk Access
     section and for 'mailgate doctor'. The note keeps one entry per program, so an agent app that reads through
     scripts stays visible after another app starts a server with Full Disk Access."""
-
     path = STATE_DIR / "read_path.json"
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -444,9 +443,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     from .disclaim import restart_disclaimed
 
-    code = restart_disclaimed(list(sys.argv[1:] if argv is None else argv))
-    if code is not None:
-        sys.exit(code)
+    restart_disclaimed()  # replaces this process when the desktop extension asks for it
     runtime = Runtime(args.policy, args.profile or None, _default_backend)
     build_server(runtime).run()
 

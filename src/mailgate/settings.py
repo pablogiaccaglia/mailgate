@@ -209,14 +209,24 @@ class SettingsApp:
 
 def desktop_extension_dir(base: Path | None = None) -> Path | None:
     """The folder the Claude desktop app made for the mailgate extension, or None when it is not installed. The app
-    names the folder after the extension id, 'local.mcpb.<author>.mailgate' ('local.dxt.' and 'local.unpacked.' are
-    older prefixes), so any folder whose name ends in '.mailgate' counts."""
+    names the folder after the extension id ('local.mcpb.<author>.mailgate'; 'local.dxt.' and 'local.unpacked.' are
+    older prefixes). Among folders whose name ends in '.mailgate' and whose manifest names the extension 'mailgate',
+    the most recently changed one counts, so a stale older install does not hide the current one."""
     base = base or Path.home() / "Library/Application Support/Claude/Claude Extensions"
+    found = []
     try:
-        names = sorted(p.name for p in base.iterdir() if p.is_dir() and p.name.endswith(".mailgate"))
+        for folder in base.iterdir():
+            if not (folder.is_dir() and folder.name.endswith(".mailgate")):
+                continue
+            try:
+                manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(manifest, dict) and manifest.get("name") == "mailgate":
+                found.append((folder.stat().st_mtime, folder.name, folder))
     except OSError:
         return None
-    return base / names[0] if names else None
+    return max(found)[2] if found else None
 
 
 def desktop_interpreter(config: Path | None = None, extensions: Path | None = None) -> str | None:

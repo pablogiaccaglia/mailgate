@@ -42,3 +42,32 @@ def test_building_twice_gives_identical_bytes(tmp_path):
     first = build_mcpb.build(tmp_path / "a").read_bytes()
     second = build_mcpb.build(tmp_path / "b").read_bytes()
     assert first == second
+
+
+def _repo(tmp_path):
+    """A small git repository holding the files the bundle reads, committed once."""
+    import shutil
+    import subprocess
+
+    repo = tmp_path / "repo"
+    for name in ("pyproject.toml", "uv.lock", "LICENSE", "README.md", "extension/manifest.json",
+                 "src/mailgate/__init__.py", "src/mailgate/server.py"):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / name, repo / name)
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "c"], check=True)
+    return repo
+
+
+def test_bundle_reads_the_commit_not_the_working_tree(tmp_path):
+    repo = _repo(tmp_path)
+    committed = (repo / "src/mailgate/server.py").read_bytes()
+    (repo / "src/mailgate/server.py").write_text("uncommitted edit\n")
+    (repo / "src/mailgate/.DS_Store").write_bytes(b"x")
+    (repo / "src/mailgate/scratch.py").write_text("print('local')\n")
+    entries = build_mcpb.bundle_entries(repo)
+    assert entries["src/mailgate/server.py"] == committed
+    assert "src/mailgate/.DS_Store" not in entries and "src/mailgate/scratch.py" not in entries
+    assert sorted(n for n in entries if n.startswith("src/")) == ["src/mailgate/__init__.py", "src/mailgate/server.py"]

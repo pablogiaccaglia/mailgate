@@ -38,6 +38,7 @@ A full audit of the work followed the release (`program/AUDIT-2026-12-03b.md`). 
 | Composing | Drafts and sends go through Mail's scripting with a visible compose window (about a second on screen); no account passwords are handled by mailgate. | Pablo, 2 Dec |
 | Release | Held until phase 10 was done, then released: repository public and v0.1.0 tagged on 3 Dec. The install for the first user comes later, from the public release. | Pablo, 3 Dec |
 | Desktop route | The Claude desktop app is served by `mailgate install claude-desktop` (run by `install.sh` when the app is present), which writes the app's own server configuration, or by the desktop extension (`.mcpb`, type `uv`, built by `tools/build_mcpb.py`). The extension starts mailgate again with responsibility disclaimed, so Full Disk Access and Mail control go to the extension's own Python instead of `uv`. | default, 2 Dec; Pablo, 3 Dec |
+| Release v0.1.2 | The desktop extension is released as v0.1.2, with the `.mcpb` built from the tagged commit attached to the GitHub release, after an independent review of the new code. | Pablo, 3 Dec |
 | Codex registration | mailgate registered in Pablo's Codex with the read-only profile (a backup of the config is kept in `~/.local/state/mailgate/backups`); a `codex exec` run saw the seven read tools and no send tool. | Pablo, 2 Dec |
 | Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
 | Access to Mail | Full Disk Access is a setup step again: the installer runs `mailgate access` (names the program macOS checks and opens the pane) and `mailgate doctor` reports a missing grant, for the terminal and for any agent app whose server read through scripts. Mail scripting is only the fallback, usable on small accounts; it took 2-3 minutes per page on the 86,525-message inbox. This replaces the 3 Dec morning choice of scripting first. | Pablo, 3 Dec (after the large-inbox measurement) |
@@ -124,6 +125,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 7.1 | README with separate getting-started paths, the guarantee table and the threat model | done | `README.md`: what mailgate protects against per agent app, setup without and with a terminal, the policy, tools, how it works, known limits, development and live-test markers |
 | 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | done | `program/AUDIT-2026-12-02.md`: 3 high, 14 medium and 6 low findings fixed (or set aside with the reason), 301 tests pass, live checks pass again |
 | 7.3 | Public release v0.1.0 | done | v0.1.0 tagged and released, repository public, on Pablo's go (3 Dec); full git history scanned first for this Mac's Mail identities, other addresses and home paths |
+| 7.5 | Release v0.1.2 with the desktop extension attached, after an independent review; check the app's update path on the development Mac | todo | Pablo's go of 3 Dec; the review ran in the audit of 3 Dec evening (`program/AUDIT-2026-12-03c.md`) |
 | 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
 
 ### Phase 10: send options, access without Full Disk Access, settings design (before the release)
@@ -157,7 +159,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|
 | Steps 3.4, 5.3, 0.4, 4.4 | One sitting at the Mac: send rerun on both test accounts, settings page, Claude desktop app | done 3 Dec |
 | Step 10.6 | A second sitting for the new send options and the desktop app without Full Disk Access | done 3 Dec |
-| Housekeeping | The Claude desktop app runs mailgate as the desktop extension built from the development folder (read-only profile); Full Disk Access and Mail control are on for the extension's Python under the app's `uv-runtime` folder, and Homebrew's `python3.12` keeps its grant for the config-file route. The first, pre-fix run of the extension left a Mail control grant for Homebrew's `uv` (Automation), which nothing needs; Pablo removes it in System Settings | waiting |
+| Housekeeping | The Claude desktop app runs mailgate as the desktop extension built from the development folder (read-only profile); Full Disk Access and Mail control are on for the extension's Python under the app's `uv-runtime` folder, and Homebrew's `python3.12` keeps its grant for the config-file route. The first, pre-fix run of the extension left a Mail control grant for Homebrew's `uv` (Automation); Pablo switched it off on 3 Dec | done 3 Dec |
 | Step 7.4 | Access to the first user's Mac for the install | waiting |
 | Step 8.1 | Click the macOS consent prompt for the signed helper; decide on the paid Apple Developer Program (99 USD per year) for distribution | later |
 | Step 9.1 | A ChatGPT account on the plan the first user has | later |
