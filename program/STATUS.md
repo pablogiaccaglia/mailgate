@@ -412,6 +412,16 @@ which serves any script it runs. From a terminal the same checks fall on the ter
 10 makes Mail scripting the default (only the Automation prompt, which macOS raises by itself), and it bears on step
 8.1: a helper of mailgate's own would hold both grants under its own name.
 
+### Script reads on a very large inbox (3 Dec 2026)
+
+On the 86,525-message Gmail test inbox, one request for one field of a range of messages took between 2 s and
+71 s in two runs a few minutes apart (around 10:15Z): 50 ids took 71 s and then 37 s, 3 ids took 2.0 s and then
+22.7 s, and the properties of a single message took 1.9 s and then 31 s. The cost followed Mail's state more than
+the size of the range, so smaller pages are not a reliable remedy, and a listing page (eight requests) took
+135-196 s earlier the same day. The cause is not established; Mail syncing that inbox in the background is one
+candidate. On mailboxes of a few thousand messages a page takes about 10 s. The scripting path is therefore usable
+for small and medium accounts and not for an inbox of this size, which needs fast reads.
+
 ### Gmail mailbox names in scripts
 
 On Gmail and on Aruba, Mail's scripting returns an account's mailboxes as one flat list of short names: Gmail's
