@@ -8,15 +8,9 @@ so any session resumes from here; the private facts this file leaves out are in 
 
 ## Where things stand (3 Dec 2026)
 
-Phases 1 to 5 are done and checked on the real Mail of the development Mac, with changes made only on the two test
-accounts. The audit of step 7.2 is done with its findings fixed (`program/AUDIT-2026-12-02.md`). On 3 December Pablo
-sat at the Mac for the last live checks: sending behind the confirmation dialog passed again on both test accounts
-after the audit's changes, the settings page showed the right content, and a send from the Claude desktop app raised
-mailgate's dialog inside the app and went out after Pablo clicked Send.
+mailgate 0.1.0 is public: the repository is open and the release is tagged v0.1.0, on Pablo's go of 3 December. Phases 0 to 5, 7 (up to the release) and 10 are done and checked on the real Mail of the development Mac, with changes made only on the two test accounts. Every send option passed live on both test accounts with Pablo clicking, and the Claude desktop app read and sent through mailgate. Full Disk Access is a setup step (`mailgate access`), and Mail scripting is the fallback for a program without it.
 
-The release is on hold by Pablo's decision until phase 10 is done. Phase 10 adds four ways of sending (with trusted
-recipients), makes Mail scripting the default read path so that no Full Disk Access is needed, and gives the settings
-page a cleaner design.
+A full audit of the work followed the release (`program/AUDIT-2026-12-03b.md`). The install for the first user (step 7.4) waits for Pablo, who chose to do it later. Phases 8 (signed helper) and 9 (ChatGPT) are later work.
 
 ## Decisions
 
@@ -40,13 +34,13 @@ page a cleaner design.
 | IMAP write tests | A second test target: a folder `mailgate-test` in an IMAP account of Pablo's (named in `program/LOCAL.md`); sends only to that account's own address; its other folders stay read-only for tests. | Pablo, 2 Dec |
 | First user's client | The Claude desktop app, so the desktop extension and a settings screen opened by double-click are on the critical path. | Pablo, 2 Dec |
 | Composing | Drafts and sends go through Mail's scripting with a visible compose window (about a second on screen); no account passwords are handled by mailgate. | Pablo, 2 Dec |
-| Release | Held until phase 10 is done (send options, scripting-first access, cleaner settings page); then make the repository public, tag v0.1.0 and install for the first user from the public release. Replaces the 2 Dec decision to release right after the live checks. | Pablo, 3 Dec |
+| Release | Held until phase 10 was done, then released: repository public and v0.1.0 tagged on 3 Dec. The install for the first user comes later, from the public release. | Pablo, 3 Dec |
 | Desktop route | The Claude desktop app is served by `mailgate install claude-desktop` (run by `install.sh` when the app is present), which writes the app's own server configuration; a `.mcpb` extension is optional polish, to be built against the current format specification after the release. | default, 2 Dec |
-| Codex registration | mailgate registered in Pablo's Codex with the read-only profile (a backup of the config is kept in /tmp); a `codex exec` run saw the seven read tools and no send tool. | Pablo, 2 Dec |
+| Codex registration | mailgate registered in Pablo's Codex with the read-only profile (a backup of the config is kept in `~/.local/state/mailgate/backups`); a `codex exec` run saw the seven read tools and no send tool. | Pablo, 2 Dec |
 | Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
-| Access to Mail | Full Disk Access is a setup step again: the installer runs `mailgate access` (names the program macOS checks and opens the pane) and `mailgate doctor` fails without it. Mail scripting is only the fallback, usable on small accounts; it took 2-3 minutes per page on the 86,525-message inbox. This replaces the 3 Dec morning choice of scripting first. | Pablo, 3 Dec (after the large-inbox measurement) |
+| Access to Mail | Full Disk Access is a setup step again: the installer runs `mailgate access` (names the program macOS checks and opens the pane) and `mailgate doctor` reports a missing grant, for the terminal and for any agent app whose server read through scripts. Mail scripting is only the fallback, usable on small accounts; it took 2-3 minutes per page on the 86,525-message inbox. This replaces the 3 Dec morning choice of scripting first. | Pablo, 3 Dec (after the large-inbox measurement) |
 | Send options | Four ways of sending, one per profile: Off (the agent writes drafts, the person sends from Mail), Open in Mail (the agent's send opens the draft in a Mail compose window and the person presses Send), Ask each time (mailgate's dialog) and Send without asking (sends in the background, hourly cap kept). A list of trusted recipients can get its own option, apart from everyone else; it replaces the `allowlist` mode, which older policies keep working under. | Pablo, 3 Dec |
-| Settings page | Gets a cleaner design before the release; Pablo found the content right and the look poor. | Pablo, 3 Dec |
+| Settings page | Redesigned before the release after Pablo found the content right and the look poor; he approved the new design. | Pablo, 3 Dec |
 | Gmail labels | A Gmail message belongs to its INBOX and user labels; only without those to Gmail's own labels (siblings of All Mail: Important, Starred, Sent, Spam, Trash, Drafts); only without any label to All Mail. Without this, "only INBOX" hid 4,894 of 89,107 Gmail inbox messages (those also marked Important). | default, 2 Dec |
 
 ## Steps
@@ -67,7 +61,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 1.1 | Policy schema, loader and evaluator, fail closed; decisions stored as fixture vectors in `tests/vectors/` | todo | |
+| 1.1 | Policy schema, loader and evaluator, fail closed; decisions stored as fixture vectors in `tests/vectors/` | done | `src/mailgate/policy.py` (ee950b0); `tests/vectors/policy_decisions.json` and `send_options.json`, run by `tests/test_policy.py` |
 | 1.2 | Gate and message handles | done | `src/mailgate/gate.py`: visible accounts (pinned identifiers), mailboxes, scoped search with paging, handles `m1-<row>-<gid>` re-checked on every use and followed by gid when the row changes, threads; a hidden and a missing message get the same refusal. Weakening the every-mailbox rule makes 4 tests fail |
 | 1.3 | Backend interface and the in-memory fake | done | `src/mailgate/backend.py`, `tests/fake_mail.py`; 90 tests pass |
 | 1.4 | Script backend: accounts and mailboxes | done | `src/mailgate/applemail.py`, `index.py`, `scripts.py`, `scripts/accounts.js`: accounts by script, mailboxes from the index, Gmail detected by its All Mail row |
@@ -119,7 +113,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 6.1 | Search and listing from Mail's index database, read-only, same scope checks, script fallback | moved | Done in phase 1 (the index is the main read path); no script fallback for listing, by Pablo's decision on Full Disk Access |
+| 6.1 | Search and listing from Mail's index database, read-only, same scope checks, script fallback | moved | Done in phase 1 (the index is the main read path); the scripting fallback came with step 10.3 |
 
 ### Phase 7: documentation, audit, release
 
@@ -136,9 +130,9 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|---|
 | 10.1 | Design in `docs/design.md` before code: the four send options and trusted recipients (policy format, how older `draft_only` and `allowlist` policies keep working, widening rules, hourly and recipient caps, what happens to `anthropic/requiresUserInteraction` when no dialog is meant); the scripting read path (how each guarantee now resting on the index holds or fails closed without it: Gmail's every-label rule, the draft-copy rule, scoped counts, handles; which queries stay bounded on a large mailbox) | done | `docs/design.md` sections Reading Mail and Sending (commits 2fb783d, 0df99fa) |
 | 10.2 | Send options and trusted recipients, with fixture vectors | done | policy, actions, settings and CLI; `tests/vectors/send_options.json` (11 cases); live send 3 of 3 on each test account before the change of modes |
-| 10.3 | Scripting read backend, chosen when Mail's index is unreadable; the fixture vectors run against both read paths | done | `scriptmail.py` merged; chosen when the index cannot be opened or with `MAILGATE_READ_PATH=scripts`; Gmail accounts whose rule needs labels are left out (186b848); handle-length bug found live and fixed; page of 50 measured at about 10 s on a 4,183-message inbox and 135-196 s on the 86,525-message one; live read 7 of 7 and live write 6 of 6 on both test accounts through scripts; Gmail All Mail withheld on this path (audit) |
-| 10.4 | Setup, installer and `doctor` without a Full Disk Access step; the optional speed-up opens the right Settings pane and names the program macOS checks | done | doctor reports fast reads as a warning, not a failure; installers name only the Automation prompt (13401b9); settings page Speed section with the program to switch on and a button for the Full Disk Access pane |
-| 10.5 | Cleaner settings page, checked in the browser with Pablo | done, Pablo to see it | grouped inset cards, light and dark, mailbox tree with group rows for `[Gmail]` (merge d623825); screenshots looked at in light, dark and 760 px |
+| 10.3 | Scripting read backend, chosen when Mail's index is unreadable; the live read and write checks run on both read paths | done | `scriptmail.py` merged; chosen when the index cannot be opened or with `MAILGATE_READ_PATH=scripts`; Gmail accounts whose rule needs labels are left out (186b848); handle-length bug found live and fixed; page of 50 measured at about 10 s on a 4,183-message inbox and 135-196 s on the 86,525-message one; live read 7 of 7 and live write 6 of 6 on both test accounts through scripts; Gmail All Mail withheld on this path (audit) |
+| 10.4 | Setup, installer and `doctor` name the program macOS checks for Full Disk Access and open the right Settings pane | done | First built with Full Disk Access optional (13401b9), then made a setup step again on Pablo's decision (ce04e56): `mailgate access`, installer step 3, doctor row, settings page section titled Full Disk Access |
+| 10.5 | Cleaner settings page, checked in the browser with Pablo | done | grouped inset cards, light and dark, mailbox tree with group rows for `[Gmail]` (merge d623825); screenshots looked at in light, dark and 760 px; approved by Pablo on 3 Dec |
 | 10.6 | Live checks: reads through scripts on both test accounts; the four send options on both (Pablo clicks); the Claude desktop app with Python's Full Disk Access switched off | done | live send 7 of 7 on the Gmail and IMAP test accounts with Pablo (cancel, confirm, open in Mail, without asking, off, stricter trusted list, trash); settings page approved by Pablo; Claude desktop app with python3.12's Full Disk Access off read through scripts and reported it in mail_policy | Pablo |
 | 10.7 | README and design updated; independent review of the new parts, including a review by Codex | done | README and design updated, including Full Disk Access as a setup step again; Claude and Codex reviews of phase 10, findings fixed (`program/AUDIT-2026-12-03.md`) |
 
@@ -160,8 +154,8 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | Needed for | What | State |
 |---|---|---|
 | Steps 3.4, 5.3, 0.4, 4.4 | One sitting at the Mac: send rerun on both test accounts, settings page, Claude desktop app | done 3 Dec |
-| Step 10.6 | A second sitting for the new send options and the desktop app without Full Disk Access | after 10.5 |
-| Housekeeping | Keep or revoke the Full Disk Access and Mail Automation grants that Homebrew's `python3.12` received on 3 Dec for the desktop check; mailgate stays registered in the Claude desktop app from the development folder (read-only profile); an unsent "mailgate desktop check" draft is in the Gmail test account's Drafts | waiting |
+| Step 10.6 | A second sitting for the new send options and the desktop app without Full Disk Access | done 3 Dec |
+| Housekeeping | Switch Full Disk Access for Homebrew's `python3.12` back on (it was switched off for the desktop check of step 10.6, and the desktop app reads through slow scripts without it); mailgate stays registered in the Claude desktop app from the development folder (read-only profile); an unsent "mailgate desktop check" draft is in the Gmail test account's Drafts | waiting |
 | Step 7.4 | Access to the first user's Mac for the install | waiting |
 | Step 8.1 | Click the macOS consent prompt for the signed helper; decide on the paid Apple Developer Program (99 USD per year) for distribution | later |
 | Step 9.1 | A ChatGPT account on the plan the first user has | later |
@@ -465,9 +459,6 @@ internal for finding message files.
   letter case. The other two were checked on 2 December: Gmail Trash and Spam rows carry no user-label links (none of
   199), and Claude Code stops a pre-approved `mail_trash` call for the person's answer.
 
-- The README (desktop row of the guarantee table, setup step 2, known limits) and the installer's message tell people
-  to give the Claude app Full Disk Access, which does not help ("Which program macOS checks"). Rewritten in step 10.7,
-  when the access model changes.
 - `mail_send` sends the draft's cleaned text, the same text the dialog shows, so invisible joiners (in joined emoji,
   and the zero-width non-joiner some scripts need) are removed from what is sent.
 
@@ -476,6 +467,8 @@ internal for finding message files.
 None at the moment.
 
 ## Log
+
+- 3 Dec 2026, afternoon: v0.1.0 released; full audit of the work against every request (`program/AUDIT-2026-12-03b.md`).
 
 - 3 Dec 2026: last live checks with Pablo (send rerun on both test accounts, settings page, Claude desktop app), all
   passed after two fixes; Gmail mailbox names fixed, including a fail-open in setup's default rule; Pablo decided the

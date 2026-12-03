@@ -173,16 +173,48 @@ def test_doctor_names_accounts_the_last_scripting_server_left_out(tmp_path):
     assert last_server_rows(None, note) == []
     note.write_text(json.dumps({"read_path": "index", "executable": "/x/python3.12", "time_utc": "t"}))
     assert last_server_rows(None, note) == []
-    note.write_text(json.dumps({"read_path": "scripts", "executable": "/x/python3.12", "time_utc": "t"}))
 
     class FakeGate:
-        def account_problems(self):
-            return ["account 'G' is left out: its mailbox rule depends on Gmail labels, which ..."]
+        def label_rule_accounts(self):
+            return ["G"]
 
     class Pol:
         profiles = {"p": None}
 
+    # a note from before notes were kept per program
+    note.write_text(json.dumps({"read_path": "scripts", "executable": "/x/python3.12", "time_utc": "t"}))
     rows = last_server_rows(Pol(), note, gate_for=lambda name: FakeGate())
     assert "python3.12" in rows[0][2] and "mailgate access" in rows[0][2]
-    assert rows[1] == ("warn", "last agent server",
-                       "profile 'p': account 'G' is left out: its mailbox rule depends on Gmail labels, which ...")
+    assert rows[1] == ("warn", "agent server", "profile 'p': account 'G' is left out on the scripting path,"
+                       " because its mailbox rule depends on Gmail labels")
+    # per program: a later server with Full Disk Access does not hide the one without
+    note.write_text(json.dumps({"read_path": "index", "executable": "/t/python3.13", "programs": {
+        "/x/python3.12": {"read_path": "scripts", "time_utc": "t1"}, "/t/python3.13": {"read_path": "index"}}}))
+    rows = last_server_rows(Pol(), note, gate_for=lambda name: FakeGate())
+    assert len(rows) == 2 and "python3.12" in rows[0][2] and "python3.13" not in rows[0][2]
+
+
+def test_undo_reports_a_change_it_cannot_put_back(tmp_path, monkeypatch, capsys):
+    import argparse
+
+    from mailgate import cli, journal, scriptmail
+    from mailgate.backend import MailError
+
+    class Backend:
+        calls = []
+
+        def mark(self, account, row, read, flagged, mailbox=None):
+            if row == 1:
+                raise MailError("the message is not available; search again")
+            self.calls.append(row)
+
+    monkeypatch.setattr(scriptmail, "default_backend", lambda: Backend())
+    changes = [{"change": f"c{r}", "action": "mark", "outcome": "done", "account": "A", "row": r, "flagged": True,
+                "before": {"flagged": False, "mailboxes": ["INBOX"]}} for r in (1, 2)]
+    monkeypatch.setattr(journal, "changes", lambda: changes)
+    undone = []
+    monkeypatch.setattr(journal, "after", lambda change, *a, **k: undone.append(change))
+    code = cli.cmd_undo(argparse.Namespace(last=5, dry_run=False))
+    out = capsys.readouterr().out
+    assert code == 1 and "not put back" in out and "1 of 2" in out
+    assert Backend.calls == [2] and undone == ["c2"]

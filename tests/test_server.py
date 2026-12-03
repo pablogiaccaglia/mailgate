@@ -245,9 +245,27 @@ def test_plain_problems_tell_label_rules_apart():
     from mailgate.server import _plain_problems
 
     labels = "account 'X' is left out: its mailbox rule depends on Gmail labels, which mailgate can honour only ..."
-    assert _plain_problems([labels]) == [
+    assert _plain_problems([labels], 1) == [
         "an account in the policy is left out because its mailbox rule needs Full Disk Access, which the mailbox"
         " owner can turn on"]
     missing = _plain_problems(["account 'Y' is not in Mail"])
     assert missing == ["an account named in the policy is not available in Mail"]
     assert _plain_problems([]) == []
+    assert len(_plain_problems([labels, "account 'Gmail labels' is not in Mail"], 1)) == 2
+
+
+def test_read_path_note_keeps_one_entry_per_program(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    from mailgate import server
+
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(sys, "executable", "/opt/a/python3.12")
+    server._record_read_path("scripts")
+    monkeypatch.setattr(sys, "executable", "/opt/b/python3.13")
+    server._record_read_path("index")
+    note = json.loads((tmp_path / "read_path.json").read_text())
+    assert note["read_path"] == "index" and note["executable"].endswith("python3.13")
+    assert {k.rsplit("/", 1)[-1]: v["read_path"] for k, v in note["programs"].items()} == {
+        "python3.12": "scripts", "python3.13": "index"}

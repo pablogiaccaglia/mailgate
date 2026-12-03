@@ -21,9 +21,11 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 
 from . import journal
+from .backend import MailError
 from .policy import CAPABILITIES, PRESETS, SEND_LABELS, PolicyError, default_path, load_policy, parse_policy
 from .scripts import STATE_DIR, run_script
 
@@ -265,22 +267,26 @@ def unknown_mailbox_rows(policy, accounts, list_mailboxes) -> list[tuple[str, st
 
 
 def last_server_rows(policy, note_path: Path | None = None, gate_for=None) -> list[tuple[str, str, str]]:
-    """What the last agent server noted about itself (``read_path.json``): when it read through Mail's scripting, the
-    program it ran as lacks Full Disk Access, and Gmail accounts whose mailbox rule needs labels were left out for it.
-    Doctor runs from a terminal, which may hold the grant when the agent app's program does not."""
-    from .scripts import STATE_DIR
-
+    """What the agent servers noted about themselves (``read_path.json``, one entry per program that ran one): a
+    program that read through Mail's scripting lacks Full Disk Access, and Gmail accounts whose mailbox rule needs
+    labels were left out for it. Doctor runs from a terminal, which may hold the grant when an agent app's program
+    does not."""
     path = note_path or STATE_DIR / "read_path.json"
     try:
         note = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    if not isinstance(note, dict) or note.get("read_path") != "scripts":
+    if not isinstance(note, dict):
         return []
-    program = Path(str(note.get("executable") or "")).name or "the program that runs it"
-    rows = [("warn", "last agent server", f"it ran as {program} without Full Disk Access ({note.get('time_utc')}),"
-             " so it read through Mail's scripting; run 'mailgate access'")]
-    if policy is not None:
+    programs = note.get("programs")
+    if not isinstance(programs, dict):  # a note written before notes were kept per program
+        programs = {str(note.get("executable") or ""): note}
+    slow = sorted((str(exe), entry) for exe, entry in programs.items()
+                  if isinstance(entry, dict) and entry.get("read_path") == "scripts")
+    rows = [("warn", "agent server", f"{Path(exe).name or 'a program'} ran mailgate without Full Disk Access (last"
+             f" start {entry.get('time_utc')}), so it read through Mail's scripting; run 'mailgate access'")
+            for exe, entry in slow]
+    if slow and policy is not None:
         if gate_for is None:
             from .gate import Gate
             from .scriptmail import ScriptMail
@@ -288,9 +294,9 @@ def last_server_rows(policy, note_path: Path | None = None, gate_for=None) -> li
             backend = ScriptMail()
             gate_for = lambda name: Gate(policy, backend, name)  # noqa: E731
         for name in policy.profiles:
-            for problem in gate_for(name).account_problems():
-                if "Gmail labels" in problem:
-                    rows.append(("warn", "last agent server", f"profile {name!r}: {problem}"))
+            for account in gate_for(name).label_rule_accounts():
+                rows.append(("warn", "agent server", f"profile {name!r}: account {account!r} is left out on the"
+                             " scripting path, because its mailbox rule depends on Gmail labels"))
     return rows
 
 
@@ -318,18 +324,24 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
                                          lambda account: run_script("mailboxes.js", account))
     except Exception as exc:  # noqa: BLE001 - doctor reports every failure as a row
         rows.append(("fail", "Mail scripting", f"{exc}"))
+    codex = _codex_config()
+    codex_text = codex.read_text(errors="ignore") if codex.exists() else ""
+    scope = _claude_code_registered()
+    terminal_clients = bool(scope) or "[mcp_servers.mailgate]" in codex_text
     try:
         from .index import IndexReader
 
         IndexReader()
-        rows.append(("ok", "Full Disk Access", "Mail's index is readable from this program"))
+        rows.append(("ok", "Full Disk Access", "Mail's index is readable from this terminal, so Claude Code and Codex"
+                     " started here read it too"))
     except Exception:  # noqa: BLE001 - the scripting path needs no index
-        rows.append(("fail", "Full Disk Access", "this program cannot read Mail's index, so agents run from it fall"
-                     " back to Mail's scripting, slow on large mailboxes; run 'mailgate access'"))
+        rows.append(("fail" if terminal_clients else "warn", "Full Disk Access",
+                     "this terminal cannot read Mail's index, so Claude Code and Codex started from it fall back to"
+                     " Mail's scripting, slow on large mailboxes; run 'mailgate access'"))
     try:
         rows += last_server_rows(policy)
     except Exception as exc:  # noqa: BLE001
-        rows.append(("warn", "last agent server", f"could not check: {exc}"))
+        rows.append(("warn", "agent server", f"could not check: {exc}"))
     controllers = _tcc_mail_controllers()
     if controllers is None:
         rows.append(("warn", "Mail automation", "cannot read macOS's privacy records (needs Full Disk Access)"))
@@ -348,14 +360,12 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
     if settings.exists() and '"apple-mail@' in settings.read_text(errors="ignore"):
         rows.append(("warn", "other mail tools",
                      "Claude Code still has the apple-mail plugin, which ignores the policy"))
-    codex = _codex_config()
     if codex.exists():
-        text = codex.read_text(errors="ignore")
+        text = codex_text
         if "apple-mail@" in text:
             rows.append(("warn", "other mail tools", "Codex still has the apple-mail plugin, which ignores the policy"))
         rows.append(("ok" if "[mcp_servers.mailgate]" in text else "warn", "Codex",
                      "mailgate is registered" if "[mcp_servers.mailgate]" in text else "mailgate is not registered"))
-    scope = _claude_code_registered()
     rows.append(("ok" if scope else "warn", "Claude Code",
                  f"mailgate is registered ({scope})" if scope else "mailgate is not registered for this folder"))
     desktop = _desktop_config()
@@ -447,7 +457,7 @@ def cmd_undo(args) -> int:
     from .scriptmail import default_backend
 
     backend = default_backend()
-    done = 0
+    done = failed = 0
     for change in journal.changes():
         if done >= args.last:
             break
@@ -459,20 +469,29 @@ def cmd_undo(args) -> int:
             read = before.get("read") if change.get("read") is not None else None
             flagged = before.get("flagged") if change.get("flagged") is not None else None
             print(f"Putting back read={read} flagged={flagged} on message {row} in {account}")
-            if not args.dry_run:
-                backend.mark(account, row, read, flagged, mailbox=(before.get("mailboxes") or [None])[0])
-                journal.after(change["change"], "undone", None, undone=True)
-            done += 1
+            put_back = partial(backend.mark, account, row, read, flagged,
+                               mailbox=(before.get("mailboxes") or [None])[0])
         elif change["action"] == "move":
             target_row = change.get("new_row") or row
             print(f"Moving message {target_row} in {account} back from {change['target']} to {change['source']}")
-            if not args.dry_run:
-                backend.move(account, target_row, change["target"], change["source"])
-                journal.after(change["change"], "undone", None, undone=True)
-            done += 1
+            put_back = partial(backend.move, account, target_row, change["target"], change["source"])
+        else:
+            continue
+        done += 1
+        if args.dry_run:
+            continue
+        try:
+            put_back()
+        except MailError as exc:
+            failed += 1
+            print(f"  not put back: {exc}")
+            continue
+        journal.after(change["change"], "undone", None, undone=True)
     if done == 0:
         print("Nothing to undo: only marks and completed moves can be put back.")
-    return 0
+    elif failed:
+        print(f"{failed} of {done} change(s) could not be put back; the others were.")
+    return 1 if failed else 0
 
 
 def access_programs() -> list[tuple[str, str]]:
@@ -483,6 +502,9 @@ def access_programs() -> list[tuple[str, str]]:
     interpreter = desktop_interpreter()
     if interpreter:
         out.append(("the Claude desktop app", f"{Path(interpreter).name}  ({interpreter})"))
+    elif _desktop_config().exists():
+        out.append(("the Claude desktop app", "the Python interpreter that runs mailgate; run"
+                    " 'mailgate install claude-desktop' first, then 'mailgate access' again names it"))
     terminal = {"WarpTerminal": "Warp", "Apple_Terminal": "Terminal", "iTerm.app": "iTerm"}.get(
         os.environ.get("TERM_PROGRAM", ""), "the terminal app you run them in")
     out.append(("Claude Code and Codex", terminal))

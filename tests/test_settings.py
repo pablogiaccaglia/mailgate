@@ -227,3 +227,26 @@ def test_desktop_interpreter_comes_from_the_registered_command(tmp_path):
     assert desktop_interpreter(config) == os.path.realpath(python)
     config.write_text(json.dumps({"mcpServers": {}}))
     assert desktop_interpreter(config) is None
+
+
+def test_desktop_interpreter_refuses_what_it_cannot_tell(tmp_path):
+    import json as _json
+
+    from mailgate.settings import desktop_interpreter
+
+    script = tmp_path / "mailgate-mcp"
+    config = tmp_path / "config.json"
+
+    def register(command):
+        config.write_text(_json.dumps({"mcpServers": {"mailgate": {"command": command}}}))
+
+    script.write_text("#!/usr/bin/env python3\nimport x\n")
+    register(str(script))
+    assert desktop_interpreter(config) is None  # the app's PATH decides, which this process cannot see
+    register("mailgate-mcp")
+    assert desktop_interpreter(config) is None  # a bare name
+    register(str(tmp_path))
+    assert desktop_interpreter(config) is None  # not a regular file
+    script.write_text("#!/usr/bin/python3 -I\n")
+    register(str(script))
+    assert desktop_interpreter(config).endswith("python3") or "Python" in desktop_interpreter(config)

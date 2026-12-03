@@ -1,9 +1,10 @@
 """Change checks against the real Apple Mail (opt-in: ``uv run pytest -m live_write``).
 
 They act only on the account named by ``MAILGATE_TEST_ACCOUNT``, only on messages in its mailbox ``mailgate-test``
-(and a ``mailgate-test/sub`` mailbox they create), and they set ``MAILGATE_ONLY_WRITE_ACCOUNT`` so the script
-runner refuses any change to another account, whatever the policy says. Drafts are addressed to the test
-account's own address and never sent. Every mark and move is put back. Output is outcomes and timings only.
+(and the ``mailgate-test/sub`` and ``mailgate-test/moved`` mailboxes they create), and they set
+``MAILGATE_ONLY_WRITE_ACCOUNT`` so the script runner refuses any change to another account, whatever the policy
+says. Drafts are addressed to the test account's own address and never sent. Every mark and move is put back.
+Output is outcomes and timings only.
 """
 
 import os
@@ -94,8 +95,8 @@ def test_mark_and_put_back(ctx):
 def test_move_reports_what_the_index_shows(ctx):
     gate, actions, account = ctx
     seen = own_message(ctx)
-    target = f"{TEST_BOX}/moved-{time.strftime('%H%M%S')}"
-    actions.create_mailbox(account, target.split("/", 1)[1], parent=TEST_BOX)
+    target = f"{TEST_BOX}/moved"  # one target for every run, so runs do not leave a new mailbox behind each time
+    actions.create_mailbox(account, "moved", parent=TEST_BOX)
     out = timed("move", lambda: actions.move([seen.handle], target, from_mailbox=TEST_BOX))
     print(out[0]["outcome"], out[0]["mailboxes"])
     if "cannot see labels" in out[0]["outcome"]:

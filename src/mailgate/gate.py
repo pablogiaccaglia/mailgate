@@ -128,6 +128,17 @@ class Gate:
                                 " mailgate can honour only when it reads Mail's index (Full Disk Access)")
         return problems
 
+    def label_rule_accounts(self) -> list[str]:
+        """Accounts of the profile left out only because their mailbox rule depends on Gmail labels this read path
+        cannot see (the last kind of problem ``account_problems`` reports)."""
+        present = {a.name: a for a in self._cached("accounts", self.backend.accounts)}
+        out = []
+        for name in self.profile.accounts:
+            acct, pinned = present.get(name), self.policy.accounts[name].uuid
+            if acct is not None and (pinned is None or pinned == acct.uuid.upper()) and self._needs_labels(acct):
+                out.append(name)
+        return out
+
     def _account(self, name: str) -> Account:
         for acct in self.accounts():
             if acct.name == name:

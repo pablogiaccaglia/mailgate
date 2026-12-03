@@ -33,7 +33,7 @@ limits hold depends on whether the agent also has a shell on the same Mac.
 
 | Agent app | What the policy guarantees |
 |---|---|
-| Claude desktop app | Every limit holds as long as the agent has neither a shell nor a tool that controls the screen: mailgate is then its only way to Mail. A computer-use tool can click in Mail directly, including on mailgate's own confirmation dialogs, so leave Mail out of what such a tool may control. macOS gives the permission to control Mail (and Full Disk Access, if you turn on fast reads) to the Python interpreter that runs mailgate, so any other program run by that interpreter shares it. |
+| Claude desktop app | Every limit holds as long as the agent has neither a shell nor a tool that controls the screen: mailgate is then its only way to Mail. A computer-use tool can click in Mail directly, including on mailgate's own confirmation dialogs, so leave Mail out of what such a tool may control. macOS gives the permission to control Mail (and Full Disk Access) to the Python interpreter that runs mailgate, so any other program run by that interpreter shares it. |
 | Claude Code, Codex | Forbidden tools are absent and the scope is enforced inside mailgate, which stops mistakes. An agent determined to go around mailgate can still use its shell: run its own scripts against Mail, read the mail files, or edit the policy file, because the terminal holds the same macOS permissions. `mailgate doctor` says which apps hold them. |
 | ChatGPT | Not supported: ChatGPT reaches only servers on the internet, not one on the Mac. |
 
@@ -75,12 +75,13 @@ Someone comfortable with a terminal runs the installer once, as described in
 mailgate runs on macOS with Apple Mail already set up, and it installs with [uv](https://docs.astral.sh/uv/).
 
 ```bash
-# install, choose the policy, register in the agent apps found, and check
+# install, choose the policy, give Full Disk Access, register in the agent apps found, and check
 curl -LsSf https://raw.githubusercontent.com/pablogiaccaglia/mailgate/main/install.sh | bash
 
 # or step by step
 uv tool install git+https://github.com/pablogiaccaglia/mailgate
 mailgate setup                              # asks, account by account; writes ~/.config/mailgate/policy.json
+mailgate access                             # names the program that needs Full Disk Access and opens the pane
 mailgate install claude-code                # or: codex, claude-desktop (each takes --profile and --dry-run)
 mailgate doctor                             # checks Mail, permissions, the policy and the agent apps
 ```
@@ -90,6 +91,7 @@ Everyday commands:
 | Command | What it does |
 |---|---|
 | `mailgate settings` | Opens the settings page |
+| `mailgate access` | Names the programs that need Full Disk Access and opens that pane of System Settings |
 | `mailgate policy show` | Prints the policy as a table |
 | `mailgate log` | Shows the last agent calls and their decisions |
 | `mailgate undo --last N` | Puts back the last marks and moves (moves on IMAP accounts; a Gmail move cannot be undone this way) |

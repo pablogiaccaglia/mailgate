@@ -18,7 +18,6 @@ import json
 import os
 import secrets
 import subprocess
-import sys
 import threading
 import webbrowser
 from collections.abc import Callable
@@ -101,9 +100,13 @@ class SettingsApp:
 
     def fast_reads(self) -> dict:
         """The programs that need Full Disk Access for the fast read path, and what the last server used."""
-        interpreter = desktop_interpreter() or os.path.realpath(sys.executable)
+        interpreter = desktop_interpreter()
+        desktop = ({"for": "Claude desktop app", "name": os.path.basename(interpreter), "path": interpreter}
+                   if interpreter else
+                   {"for": "Claude desktop app", "path": None,
+                    "name": "the Python interpreter that runs mailgate (install mailgate for the app first)"})
         out: dict = {"programs": [
-            {"for": "Claude desktop app", "name": os.path.basename(interpreter), "path": interpreter},
+            desktop,
             {"for": "Claude Code and Codex in a terminal", "name": "your terminal app (Terminal, Warp, iTerm)",
              "path": None},
         ]}
@@ -211,13 +214,19 @@ def desktop_interpreter(config: Path | None = None) -> str | None:
     path = config or Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"
     try:
         command = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["mailgate"]["command"]
+        if not isinstance(command, str) or not os.path.isabs(command) or not os.path.isfile(command):
+            return None  # a bare name or anything but a regular file: the program cannot be told for certain
         with open(command, "rb") as fh:
             first = fh.readline(4096).decode("utf-8", "replace").strip()
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if not first.startswith("#!"):
         return None
-    target = first[2:].strip().split()[0] if first[2:].strip() else ""
+    words = first[2:].split()
+    target = words[0] if words else ""
+    if os.path.basename(target) == "env" and len(words) > 1:
+        # '#!/usr/bin/env python3': the app's own PATH picks the interpreter, which this process cannot see
+        return None
     return os.path.realpath(target) if target and "python" in os.path.basename(target) else None
 
 

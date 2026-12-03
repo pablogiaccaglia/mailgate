@@ -3,8 +3,9 @@
 #   curl -LsSf https://raw.githubusercontent.com/pablogiaccaglia/mailgate/main/install.sh | bash
 # or, from a clone:  ./install.sh --from .
 # It installs uv if missing, installs the mailgate commands, writes the policy with `mailgate setup`, registers the
-# server in the agent clients found on this Mac, and runs `mailgate doctor`. It never changes macOS privacy
-# settings; it says which ones to change.
+# server in the agent clients found on this Mac, names the programs that need Full Disk Access and opens that pane
+# (`mailgate access`), and runs `mailgate doctor`. It never changes macOS privacy settings; it says which ones to
+# change.
 set -euo pipefail
 
 SOURCE="git+https://github.com/pablogiaccaglia/mailgate"
@@ -44,9 +45,14 @@ echo
 echo "Step 3 of 3: give Full Disk Access, then check."
 mailgate access || true
 echo
-echo "Switch those items on in the System Settings pane that just opened, then press Return here."
-read -r _ < /dev/tty || true
+if [ -r /dev/tty ]; then
+  echo "Switch those items on in the System Settings pane that just opened, then press Return here."
+  read -r _ < /dev/tty || true
+else
+  echo "Switch those items on in the System Settings pane that just opened."
+fi
 mailgate doctor || true
+echo "If doctor still reports Full Disk Access, quit and reopen the terminal and run 'mailgate doctor' again."
 cat <<'MSG'
 
 The first time an agent uses mailgate, macOS asks whether the program that runs it may control Mail: answer

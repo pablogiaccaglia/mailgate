@@ -213,8 +213,11 @@ Allow button. That is the same permission the Apple Mail connectors in common us
 the scripting path is too slow to use: a page took two to three minutes on the 86,525-message inbox, with single
 requests varying between 2 s and 71 s. Full Disk Access is therefore a setup step: the installer runs
 `mailgate access`, which names the program macOS checks (for the desktop app, the interpreter in the shebang of the
-registered `mailgate-mcp`, links resolved) and opens the Full Disk Access pane, and `mailgate doctor` reports a
-missing grant as a failure. The scripting path is the fallback for a program that lacks the grant, and it suits
+registered `mailgate-mcp`, links resolved) and opens the Full Disk Access pane. `mailgate doctor` checks the
+terminal it runs in, and reports a missing grant there as a failure when Claude Code or Codex is registered, since
+they run under that terminal. Every server notes which read path it used and which program ran it
+(`~/.local/state/mailgate/read_path.json`, one entry per program), so doctor also names an agent app whose program
+read through scripts, such as the desktop app's interpreter, and the Gmail accounts left out for it. The scripting path is the fallback for a program that lacks the grant, and it suits
 small accounts.
 
 ### The index path
@@ -298,7 +301,7 @@ The scripting path checks changes with what scripts can see:
   through the global id; the scripting path looks for the same `Message-ID` in the newest 200 messages of the
   mailboxes this server process last moved messages into, all of which the gate let the move target, so all visible.
 - **Moves on Gmail.** The added label cannot be seen, so `mail_move` says that Mail was asked to add it, that the
-  message keeps its source label, and that confirming it needs fast reads. The handle stays valid, and there is no
+  message keeps its source label, and that confirming it needs Full Disk Access. The handle stays valid, and there is no
   30-second wait.
 - **New drafts.** A draft is recognised by its subject and by an id larger than every message already in the
   account's Drafts, read from the newest page of Drafts just before saving.
@@ -421,7 +424,7 @@ mailboxes involved, and the result counts. It never holds a subject, an address 
 Before each change, mailgate writes the state needed to undo it to `journal.jsonl` in the same folder, and syncs
 that record to disk before the change runs. For a move the record holds the mailboxes the message was in, and
 for a mark it holds the previous read and flagged state. The command `mailgate undo` reverses the most recent
-changes. Sends cannot be undone and are only logged.
+changes. It puts back marks and completed moves only. A move on Gmail is not put back, because Mail's move there adds a label and keeps the old one (on the scripting path the added label cannot even be seen), so the message never left its source mailbox. Sends cannot be undone and are only logged.
 
 ## What each installation level guarantees
 

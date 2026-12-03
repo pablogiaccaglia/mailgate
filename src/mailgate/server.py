@@ -230,7 +230,7 @@ def build_server(runtime: Runtime) -> MCPServer:
             "send_mode": profile.send.mode,
             "send_trusted": ({"recipients": list(profile.send.trusted), "mode": profile.send.trusted_mode}
                              if profile.send.trusted_mode is not None else None),
-            "problems": _plain_problems(gate.account_problems()),
+            "problems": _plain_problems(gate.account_problems(), len(gate.label_rule_accounts())),
             "limits": dict(runtime.policy.limits),
             "read_path": runtime.backend().read_path,
             "search_covers": SEARCH_COVERS[runtime.backend().read_path],
@@ -391,27 +391,39 @@ SEARCH_COVERS = {
 }
 
 
-def _plain_problems(problems: list[str]) -> list[str]:
+def _plain_problems(problems: list[str], label_rule: int = 0) -> list[str]:
     """What the agent is told about accounts left out, without naming accounts or profiles (details are for
-    'mailgate doctor')."""
+    'mailgate doctor'). ``label_rule`` counts the problems that are Gmail label rules on the scripting path."""
     out = []
-    if any("Gmail labels" in p for p in problems):
+    if label_rule:
         out.append("an account in the policy is left out because its mailbox rule needs Full Disk Access, which the"
                    " mailbox owner can turn on")
-    if any("Gmail labels" not in p for p in problems):
+    if len(problems) > label_rule:
         out.append("an account named in the policy is not available in Mail")
     return out
 
 
 def _record_read_path(read_path: str) -> None:
-    """Note which read path this server uses and which program runs it, for the settings page's Speed section."""
+    """Note which read path this server uses and which program runs it, for the settings page's Full Disk Access
+    section and for 'mailgate doctor'. The note keeps one entry per program, so an agent app that reads through
+    scripts stays visible after another app starts a server with Full Disk Access."""
     import sys
 
+    path = STATE_DIR / "read_path.json"
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        record = {"time_utc": datetime.now(UTC).isoformat(timespec="seconds"), "read_path": read_path,
-                  "executable": os.path.realpath(sys.executable)}
-        (STATE_DIR / "read_path.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = {}
+        programs = old.get("programs") if isinstance(old, dict) and isinstance(old.get("programs"), dict) else {}
+        executable = os.path.realpath(sys.executable)
+        entry = {"time_utc": datetime.now(UTC).isoformat(timespec="seconds"), "read_path": read_path}
+        programs[executable] = entry
+        record = {**entry, "executable": executable, "programs": programs}
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record) + "\n", encoding="utf-8")
+        tmp.replace(path)
     except OSError:
         pass  # a missing note costs the settings page one line, never a tool call
 

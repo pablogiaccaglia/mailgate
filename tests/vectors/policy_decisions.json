@@ -89,6 +89,27 @@
             }
           }
         }
+      },
+      "full": {
+        "accounts": {
+          "Work": {
+            "capabilities": [
+              "read",
+              "save",
+              "send",
+              "trash"
+            ],
+            "mailboxes": {
+              "mode": "all_except",
+              "names": [
+                "Junk"
+              ]
+            }
+          }
+        },
+        "send": {
+          "mode": "confirm"
+        }
       }
     }
   },
@@ -310,6 +331,47 @@
         "Clients"
       ],
       "expect": []
+    },
+    {
+      "why": "save, send and trash apply on a visible mailbox",
+      "profile": "full",
+      "account": "Work",
+      "mailboxes": [
+        "INBOX"
+      ],
+      "expect": [
+        "read",
+        "save",
+        "send",
+        "trash"
+      ]
+    },
+    {
+      "why": "save, send and trash do not reach a hidden mailbox",
+      "profile": "full",
+      "account": "Work",
+      "mailboxes": [
+        "Junk"
+      ],
+      "expect": []
+    },
+    {
+      "why": "an account the profile does not list gets nothing, whatever its ceiling",
+      "profile": "full",
+      "account": "Personal",
+      "mailboxes": [
+        "INBOX"
+      ],
+      "expect": []
+    },
+    {
+      "why": "an account unknown to the policy gets nothing in a sending profile",
+      "profile": "full",
+      "account": "Unlisted",
+      "mailboxes": [
+        "INBOX"
+      ],
+      "expect": []
     }
   ],
   "granted": {
@@ -321,6 +383,12 @@
     ],
     "reader": [
       "read"
+    ],
+    "full": [
+      "read",
+      "save",
+      "send",
+      "trash"
     ]
   }
 }

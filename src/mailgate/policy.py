@@ -139,9 +139,6 @@ class Profile:
     accounts: Mapping[str, AccountGrant]
     send: SendRules
 
-    def account_names(self) -> tuple[str, ...]:
-        return tuple(self.accounts)
-
     def capabilities_for(self, account: str, mailboxes: Iterable[str]) -> frozenset[str]:
         """Capabilities on a message of ``account`` that belongs to every mailbox in ``mailboxes``.
 
