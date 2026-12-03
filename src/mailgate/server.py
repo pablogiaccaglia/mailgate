@@ -23,7 +23,7 @@ import json
 import os
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -230,7 +230,7 @@ def build_server(runtime: Runtime) -> MCPServer:
             "send_mode": profile.send.mode,
             "send_trusted": ({"recipients": list(profile.send.trusted), "mode": profile.send.trusted_mode}
                              if profile.send.trusted_mode is not None else None),
-            "problems": ["an account named in the policy is not available in Mail"] if gate.account_problems() else [],
+            "problems": _plain_problems(gate.account_problems()),
             "limits": dict(runtime.policy.limits),
             "read_path": runtime.backend().read_path,
             "search_covers": SEARCH_COVERS[runtime.backend().read_path],
@@ -391,13 +391,25 @@ SEARCH_COVERS = {
 }
 
 
+def _plain_problems(problems: list[str]) -> list[str]:
+    """What the agent is told about accounts left out, without naming accounts or profiles (details are for
+    'mailgate doctor')."""
+    out = []
+    if any("Gmail labels" in p for p in problems):
+        out.append("an account in the policy is left out because its mailbox rule needs fast reads, which the"
+                   " mailbox owner can turn on")
+    if any("Gmail labels" not in p for p in problems):
+        out.append("an account named in the policy is not available in Mail")
+    return out
+
+
 def _record_read_path(read_path: str) -> None:
     """Note which read path this server uses and which program runs it, for the settings page's Speed section."""
     import sys
 
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        record = {"time_utc": datetime.now().astimezone().isoformat(timespec="seconds"), "read_path": read_path,
+        record = {"time_utc": datetime.now(UTC).isoformat(timespec="seconds"), "read_path": read_path,
                   "executable": os.path.realpath(sys.executable)}
         (STATE_DIR / "read_path.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
     except OSError:
