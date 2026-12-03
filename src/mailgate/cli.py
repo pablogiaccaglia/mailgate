@@ -455,7 +455,14 @@ def cmd_install(args) -> int:
                   " runs two mailgate servers).")
             return 0
         path = Path(args.config) if args.config else _desktop_config()
-        data = json.loads(path.read_text()) if path.exists() else {}
+        try:
+            data = json.loads(path.read_text()) if path.exists() else {}
+        except (OSError, ValueError) as exc:
+            print(f"{path} cannot be read as JSON ({exc}); fix or move it, then run this again.")
+            return 1
+        if not isinstance(data, dict):
+            print(f"{path} does not hold a JSON object; fix or move it, then run this again.")
+            return 1
         if not isinstance(data.get("mcpServers"), dict):
             data["mcpServers"] = {}
         servers = data["mcpServers"]

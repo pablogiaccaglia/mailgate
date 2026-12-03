@@ -218,12 +218,13 @@ def desktop_extension_dir(base: Path | None = None) -> Path | None:
         for folder in base.iterdir():
             if not (folder.is_dir() and folder.name.endswith(".mailgate")):
                 continue
-            try:
+            try:  # the app may replace the folder while it updates the extension
                 manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+                changed = folder.stat().st_mtime
             except (OSError, ValueError):
                 continue
             if isinstance(manifest, dict) and manifest.get("name") == "mailgate":
-                found.append((folder.stat().st_mtime, folder.name, folder))
+                found.append((changed, folder.name, folder))
     except OSError:
         return None
     return max(found)[2] if found else None
@@ -242,8 +243,8 @@ def desktop_interpreter(config: Path | None = None, extensions: Path | None = No
     folder = desktop_extension_dir(extensions)
     if folder is None:
         return None
-    python = folder / ".venv/bin/python"
-    return os.path.realpath(python) if python.exists() else None
+    python = os.path.realpath(folder / ".venv/bin/python")
+    return python if os.path.isfile(python) and os.access(python, os.X_OK) else None
 
 
 def _config_interpreter(path: Path) -> str | None:

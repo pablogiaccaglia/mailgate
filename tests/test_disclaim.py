@@ -27,8 +27,12 @@ sys.exit(7 if ok else 1)
 """
 
 PARENT = """
-import os, sys
+import ctypes, os, sys
 from mailgate.disclaim import exec_disclaimed
+f = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+f.argtypes, f.restype = [ctypes.c_int], ctypes.c_int
+if f(os.getpid()) == os.getpid():
+    sys.exit(2)  # already responsible for itself: the test would prove nothing
 exec_disclaimed([sys.executable, "-c", sys.argv[1], str(os.getpid())], {**os.environ, "MAILGATE_DISCLAIMED": "1"})
 """
 

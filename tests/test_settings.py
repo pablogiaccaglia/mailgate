@@ -276,6 +276,8 @@ def test_desktop_interpreter_finds_the_extension_python(tmp_path):
     target = tmp_path / "python3.12"
     target.write_text("")
     (ext / ".venv/bin/python").symlink_to(target)
+    assert desktop_interpreter(config, base) is None  # not executable: not a usable interpreter
+    target.chmod(0o755)
     assert desktop_interpreter(config, base) == os.path.realpath(target)
 
 
@@ -287,6 +289,7 @@ def test_desktop_interpreter_prefers_the_config_entry(tmp_path):
     (base / "local.mcpb.someone.mailgate/manifest.json").write_text('{"name": "mailgate"}')
     other = tmp_path / "other-python"
     other.write_text("")
+    other.chmod(0o755)
     (base / "local.mcpb.someone.mailgate/.venv/bin/python").symlink_to(other)
     python = tmp_path / "python3.12"
     python.write_text("")

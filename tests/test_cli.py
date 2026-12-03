@@ -277,3 +277,13 @@ def test_install_claude_desktop_replaces_a_null_server_list(tmp_path, monkeypatc
     assert cli.main(["install", "claude-desktop", "--config", str(config)]) == 0
     data = json.loads(config.read_text())
     assert data["other"] == 1 and data["mcpServers"]["mailgate"]["command"] == "/opt/mailgate/bin/mailgate-mcp"
+
+
+@pytest.mark.parametrize("text", ["", "{truncated", "[1, 2]"])
+def test_install_claude_desktop_refuses_an_unreadable_config(tmp_path, monkeypatch, capsys, text):
+    monkeypatch.setattr(cli, "server_command", lambda: ["/opt/mailgate/bin/mailgate-mcp"])
+    _desktop_setup(tmp_path, monkeypatch, False, None)
+    config = tmp_path / "claude_desktop_config.json"
+    config.write_text(text)
+    assert cli.main(["install", "claude-desktop", "--config", str(config)]) == 1
+    assert "run this again" in capsys.readouterr().out and config.read_text() == text
