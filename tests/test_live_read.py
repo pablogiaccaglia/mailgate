@@ -98,3 +98,17 @@ def test_thread(setup):
     newest = gate.search(account=second, page_size=1)[0]
     thread = timed("thread of newest message of second account", lambda: gate.thread(newest.handle))
     assert any(v.summary.row == newest.summary.row for v in thread)
+
+
+def test_index_names_match_the_names_scripts_use(setup):
+    # The policy and the settings page take mailbox names from mailboxes.js, while reads go through Mail's index. A
+    # mailbox whose index name is missing from the script's list could never be made visible (Gmail's "[Gmail]/..."
+    # mailboxes were listed by their short names once).
+    from mailgate.scripts import run_script
+
+    backend = AppleMail()
+    for account in [n.strip() for n in os.environ["MAILGATE_LIVE_ACCOUNTS"].split(",")]:
+        listed = set(run_script("mailboxes.js", account))
+        from_index = {mb.path for mb in backend.mailboxes(account)}
+        assert from_index <= listed, sorted(from_index - listed)
+        assert len(listed) == len(run_script("mailboxes.js", account))  # no path listed twice

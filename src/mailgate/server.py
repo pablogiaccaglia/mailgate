@@ -204,7 +204,13 @@ def build_server(runtime: Runtime) -> MCPServer:
         if runtime.policy is None:
             # The reason can name accounts or profiles outside this one, so the agent gets only a plain notice.
             return {"usable": False, "problem": AGENT_POLICY_PROBLEM, "tools": ["mail_policy"]}
-        gate = runtime.gate()
+        try:
+            gate = runtime.gate()
+        except MailError as exc:
+            # Mail itself is out of reach (no index, no Full Disk Access): the policy is fine, so say what it grants
+            # and why nothing can be read yet. The message names no account.
+            return {"usable": False, "profile": runtime.policy.profile(runtime.profile_name).name,
+                    "you_may": sorted(runtime.granted()), "problem": str(exc)}
         profile = gate.profile
         accounts = []
         for acct in gate.accounts():

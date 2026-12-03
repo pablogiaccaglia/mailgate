@@ -112,6 +112,23 @@ def test_policy_report(tmp_path, mail, state):
     assert work["mailboxes_with_fewer_rights"] == {"Clients/ACME": ["read"]}
 
 
+def test_policy_report_when_mail_is_out_of_reach(tmp_path, state):
+    from mailgate.index import IndexUnavailable
+
+    def no_index():
+        raise IndexUnavailable("no Mail index found under ~/Library/Mail (is Mail set up, and is Full Disk Access on?)")
+
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps(POLICY))
+    mcp = server.build_server(server.Runtime(path, None, no_index))
+    report = call(mcp, "mail_policy")
+    assert report["usable"] is False
+    assert "Full Disk Access" in report["problem"] and "mailgate doctor" in report["problem"]
+    assert "read" in report["you_may"]
+    with pytest.raises(ToolError, match="Full Disk Access"):
+        asyncio.run(mcp.call_tool("mail_accounts", {}))
+
+
 def test_search_and_get_mark_untrusted_text(tmp_path, mail, state):
     mcp, _, _ = start(tmp_path, mail)
     found = call(mcp, "mail_search", {"account": "Work"})
