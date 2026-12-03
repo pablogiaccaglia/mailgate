@@ -12,7 +12,7 @@ mailgate is an MCP server, which means agent apps call its tools over MCP, the p
 with Claude Code, Codex and the Claude desktop app. It reaches every account that Apple Mail holds, including IMAP
 accounts such as Aruba that have no official connector of their own.
 
-mailgate 0.1.1 is the current release. It is tested on one Mac (macOS 15.6) with Gmail, iCloud and Aruba IMAP accounts.
+mailgate 0.1.2 is the current release. It is tested on one Mac (macOS 15.6) with Gmail, iCloud and Aruba IMAP accounts.
 
 ## Contents
 
@@ -93,10 +93,10 @@ mailgate doctor                             # checks Mail, permissions, the poli
 ```
 
 The Claude desktop app can also take mailgate as a desktop extension instead of the entry that
-`mailgate install claude-desktop` writes into its configuration file. Build it with
-`uv run python tools/build_mcpb.py` from a clone (it packs the files of the last commit into
-`dist/mailgate-<version>.mcpb`), open the file with the
-Claude app and click Install. The app downloads its own copy of Python and mailgate's dependencies. The extension's
+`mailgate install claude-desktop` writes into its configuration file. Download
+`mailgate-<version>.mcpb` from the [releases page](https://github.com/pablogiaccaglia/mailgate/releases), or build it
+with `uv run python tools/build_mcpb.py` from a clone (it packs the files of the last commit into `dist/`), then open
+the file with the Claude app and click Install. The app downloads its own copy of Python and mailgate's dependencies. The extension's
 settings take the name of a policy profile, and an empty field means the default profile. The policy itself still
 comes from `mailgate setup` or the settings page, and `mailgate access` names the extension's Python as the program
 that needs Full Disk Access. Use one route or the other: with both, the app runs two mailgate servers, and

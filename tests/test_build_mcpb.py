@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import subprocess
 import tomllib
 import zipfile
 from pathlib import Path
@@ -26,7 +27,10 @@ def test_bundle_holds_only_the_allow_list(tmp_path):
 
 def test_manifest_and_pyproject_in_the_bundle(tmp_path):
     path = build_mcpb.build(tmp_path)
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    # the bundle comes from the last commit, so the version does too
+    committed = subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:pyproject.toml"], check=True,
+                               capture_output=True, text=True).stdout
+    version = tomllib.loads(committed)["project"]["version"]
     assert path.name == f"mailgate-{version}.mcpb"
     with zipfile.ZipFile(path) as bundle:
         manifest = json.loads(bundle.read("manifest.json"))
