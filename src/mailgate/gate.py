@@ -87,8 +87,30 @@ class Gate:
             pinned = self.policy.accounts[acct.name].uuid
             if pinned is not None and pinned != acct.uuid.upper():
                 continue
+            if self._needs_labels(acct):
+                continue
             out.append(acct)
         return out
+
+    def _needs_labels(self, acct: Account) -> bool:
+        """True when this Gmail account's rule depends on labels the backend cannot see.
+
+        Mail's scripting reports every Gmail message as being in All Mail, whatever its labels, so on that read path
+        the every-mailbox rule can only be honoured when the rule hides nothing a message in a visible mailbox could
+        also carry. Gmail keeps Spam and Trash apart from every other label, so hiding only those is safe; anything
+        else (a hidden label, an "only" list, a mailbox with its own capabilities) leaves the account out.
+        """
+        if self.backend.knows_labels or acct.kind != "gmail":
+            return False
+        from .actions import is_junk_or_trash
+        from .policy import GMAIL_PREFIXES
+
+        grant = self.profile.accounts[acct.name]
+        if grant.overrides:
+            return True
+        boxes = self._cached(f"mailboxes:{acct.name}", lambda: self.backend.mailboxes(acct.name))
+        hidden = [mb.path for mb in boxes if not grant.mailboxes.visible(mb.path)]
+        return any(not (p.startswith(GMAIL_PREFIXES) and is_junk_or_trash(p)) for p in hidden)
 
     def account_problems(self) -> list[str]:
         """Accounts named in the profile that Mail does not have, or whose identifier changed."""
@@ -101,6 +123,9 @@ class Gate:
                 problems.append(f"the policy names account {name!r}, which Mail does not have")
             elif pinned is not None and pinned != acct.uuid.upper():
                 problems.append(f"account {name!r} in Mail is not the one the policy pinned (identifier changed)")
+            elif self._needs_labels(acct):
+                problems.append(f"account {name!r} is left out: its mailbox rule depends on Gmail labels, which"
+                                " mailgate can honour only when it reads Mail's index (Full Disk Access)")
         return problems
 
     def _account(self, name: str) -> Account:

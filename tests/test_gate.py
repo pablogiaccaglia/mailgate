@@ -234,3 +234,49 @@ def test_mailbox_counts_leave_out_messages_in_hidden_mailboxes(mail):
     counts = {mb.path: (total, unread) for mb, _, total, unread in gate(mail).mailbox_counts("Gmail")}
     # The fixture's Gmail INBOX holds "Newsletter", "Lab results" (also in hidden Medical) and "Plain".
     assert counts["INBOX"] == (2, 2)
+
+
+def scripting_gate(mail, gmail_rule, overrides=None):
+    """A gate over a backend that cannot see Gmail labels (the scripting read path)."""
+    import copy
+
+    mail.knows_labels = False
+    mail.add_mailbox("Gmail", "[Gmail]/Spam")
+    mail.add_mailbox("Gmail", "[Gmail]/Trash")
+    policy = copy.deepcopy(POLICY)
+    grant = policy["profiles"]["assistant"]["accounts"]["Gmail"]
+    grant["mailboxes"] = gmail_rule
+    if overrides:
+        grant["overrides"] = overrides
+    return Gate(parse_policy(policy), mail)
+
+
+@pytest.mark.parametrize(
+    ("rule", "overrides", "usable"),
+    [
+        ({"mode": "all_except", "names": []}, None, True),
+        ({"mode": "all_except", "names": ["[Gmail]/Spam", "[Gmail]/Trash"]}, None, True),
+        ({"mode": "all_except", "names": ["Spam"]}, None, True),  # a short name from an older policy
+        ({"mode": "all_except", "names": ["Medical"]}, None, False),
+        ({"mode": "all_except", "names": ["[Gmail]/All Mail"]}, None, False),
+        ({"mode": "only", "names": ["INBOX"]}, None, False),
+        ({"mode": "all_except", "names": []}, {"Medical": ["read"]}, False),
+    ],
+    ids=["all visible", "Spam and Trash hidden", "short Spam name", "a label hidden", "All Mail hidden", "only INBOX",
+         "an override"],
+)
+def test_scripting_path_leaves_out_gmail_rules_that_need_labels(mail, rule, overrides, usable):
+    gate = scripting_gate(mail, rule, overrides)
+    names = [a.name for a in gate.accounts()]
+    assert ("Gmail" in names) is usable
+    assert "Work" in names  # IMAP accounts keep any rule: a message there is in one mailbox
+    problems = gate.account_problems()
+    assert any("Gmail labels" in p for p in problems) is (not usable)
+    if not usable:
+        with pytest.raises(Refused):
+            gate.search(account="Gmail")
+
+
+def test_index_path_keeps_label_rules(mail):
+    gate = Gate(parse_policy(POLICY), mail)
+    assert "Gmail" in [a.name for a in gate.accounts()]
