@@ -3,103 +3,240 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>mailgate settings</title>
 <style>
-  :root { --ink: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #f5f5f7; --card: #fff; --accent: #0066cc; --warn: #b25000; }
+  :root {
+    --ink: #1d1d1f; --muted: #6e6e73; --line: rgba(60,60,67,.18); --bg: #f2f2f7; --card: #fff; --field: #fff;
+    --field-line: rgba(60,60,67,.3); --accent: #0a62d0; --accent-ink: #fff; --hover: rgba(60,60,67,.06);
+    --warn-bg: #fff4dc; --warn-line: #e8b948; --warn-ink: #6b4400; --bad: #b3261e; --bad-bg: #fdeceb;
+    --good: #1c7a3a; --badge: rgba(60,60,67,.1); --bar: rgba(242,242,247,.86); --shadow: 0 1px 2px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #f5f5f7; --muted: #a1a1a8; --line: rgba(235,235,245,.16); --bg: #1c1c1e; --card: #2c2c2e; --field: #3a3a3c;
+      --field-line: rgba(235,235,245,.28); --accent: #4c9bff; --accent-ink: #00122b; --hover: rgba(235,235,245,.07);
+      --warn-bg: #3a2e12; --warn-line: #8a6a1c; --warn-ink: #f6d58a; --bad: #ff8a80; --bad-bg: #3b1f1d;
+      --good: #5fd283; --badge: rgba(235,235,245,.14); --bar: rgba(28,28,30,.86); --shadow: none;
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; color: var(--ink); background: var(--bg); }
-  main { max-width: 880px; margin: 0 auto; padding: 32px 24px 96px; }
-  h1 { font-size: 26px; margin: 0 0 4px; }
-  h2 { font-size: 17px; margin: 0 0 12px; }
-  p.lead { color: var(--muted); margin: 0 0 24px; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; margin-bottom: 16px; }
-  .account { border-top: 1px solid var(--line); padding: 16px 0 6px; }
-  .account:first-of-type { border-top: 0; padding-top: 4px; }
-  .account-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-  .account-name { font-weight: 600; }
-  select, input[type=text] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-  select { min-width: 330px; }
-  details { margin: 10px 0 6px; }
-  summary { cursor: pointer; color: var(--accent); }
-  .boxes { columns: 3 220px; margin: 10px 0 0; padding: 0; list-style: none; }
-  .boxes li { break-inside: avoid; padding: 2px 0; }
-  .hint { color: var(--muted); font-size: 13px; }
-  .row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
-  textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; min-height: 60px; }
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.95); border-top: 1px solid var(--line); }
-  .bar div { max-width: 880px; margin: 0 auto; padding: 12px 24px; display: flex; gap: 16px; align-items: center; }
-  button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
-  #message { color: var(--muted); }
-  #message.bad { color: var(--warn); }
-  .problem { color: var(--warn); font-weight: 600; }
+  html { color-scheme: light dark; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+         color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+  main { max-width: 760px; margin: 0 auto; padding: 36px 24px 120px; }
+  header { margin-bottom: 28px; display: flex; gap: 14px; align-items: flex-start; }
+  header svg { flex: none; color: var(--accent); margin-top: 3px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; font-weight: 700; letter-spacing: -.01em; }
+  header p { margin: 0; color: var(--muted); font-size: 15px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px 14px; }
+  section { margin-bottom: 26px; }
+  .group { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+  .group > * + * { border-top: 1px solid var(--line); }
+  .row { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 16px; flex-wrap: wrap; }
+  .row > label, .row .label { flex: 1 1 180px; min-width: 0; }
+  .row .control { flex: 0 1 410px; min-width: 0; }
+  .row .control.wide { flex-basis: 500px; }
+  .row .control select, .row .control input { width: 100%; }
+  .stack { padding: 12px 16px; }
+  .stack > label { display: block; font-weight: 500; margin-bottom: 8px; }
+  .name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+  .badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--badge);
+           color: var(--muted); font-size: 11px; font-weight: 500; vertical-align: 1px; }
+  .note { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+  .foot { margin: 8px 14px 0; color: var(--muted); font-size: 13px; }
+  select, input[type=text], textarea {
+    font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--field-line); border-radius: 7px;
+    padding: 6px 9px; max-width: 100%;
+  }
+  select { padding-right: 4px; }
+  textarea { width: 100%; min-height: 76px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+  input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; flex: none; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--accent); font-size: 13px; padding: 2px 0; border-radius: 4px; }
+  .boxes { margin: 8px 0 0; padding: 4px 0; list-style: none; border: 1px solid var(--line); border-radius: 8px;
+           max-height: 300px; overflow-y: auto; }
+  .boxes li { display: flex; gap: 8px; align-items: center; padding: 3px 10px; }
+  .boxes label { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+  .boxes li:hover { background: var(--hover); }
+  .boxes li.group-label { color: var(--muted); font-size: 12px; font-weight: 600; padding-top: 6px; padding-bottom: 2px; overflow-wrap: anywhere; }
+  .boxes li.group-label:hover { background: none; }
+  .callout { margin: 0; padding: 11px 16px; background: var(--warn-bg); color: var(--warn-ink); display: flex; gap: 10px;
+             align-items: flex-start; border-top: 1px solid var(--warn-line); }
+  .callout svg { flex: none; margin-top: 2px; }
+  .problem { margin: 0 0 20px; padding: 11px 16px; border-radius: 12px; background: var(--bad-bg); color: var(--bad); font-weight: 500; }
+  [hidden] { display: none !important; }
+  button { font: inherit; font-weight: 500; padding: 6px 16px; border-radius: 7px; border: 0; background: var(--accent);
+           color: var(--accent-ink); cursor: pointer; }
+  button.secondary { background: var(--badge); color: var(--ink); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:not(:disabled):active { filter: brightness(.9); }
+  .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  td, th { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--bg); }
-  th { color: var(--muted); font-weight: 500; }
-  .refused { color: var(--warn); }
+  td, th { text-align: left; padding: 7px 16px; vertical-align: top; overflow-wrap: anywhere; }
+  tr + tr td { border-top: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); }
+  td.when { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .refused { color: var(--bad); font-weight: 500; }
+  .refused::before { content: "\2715\00a0"; }
+  .empty { color: var(--muted); text-align: center; padding: 18px; }
+  .program { padding: 12px 16px; }
+  .program .for { color: var(--muted); font-size: 12px; }
+  .program .file { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+  code.path { display: block; margin-top: 3px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
+              user-select: all; overflow-wrap: anywhere; }
+  .last { padding: 12px 16px; display: flex; gap: 8px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.fast { background: var(--good); }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bar); border-top: 1px solid var(--line);
+         -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+  .bar div { max-width: 760px; margin: 0 auto; padding: 12px 24px; display: flex; flex-direction: row-reverse;
+             justify-content: space-between; gap: 16px; align-items: center; }
+  #message { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+  #message.bad { color: var(--bad); font-weight: 500; }
+  @media (max-width: 600px) { main { padding: 24px 14px 120px; } .row .control { flex-basis: 100%; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>mailgate</h1>
-  <p class="lead">Choose what AI agents may do with your mail. Agents see only the accounts and mailboxes you allow here, and
-  nothing else exists for them. Changes that give agents more access ask you to confirm before they are saved.</p>
-  <p id="problem" class="problem" hidden></p>
+  <header>
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.4-3.1 8.1-7.5 9.5-4.4-1.4-7.5-5.1-7.5-9.5V6L12 3z"/><path d="M8.5 11l3.5 2.5 3.5-2.5"/></svg>
+    <div>
+      <h1>mailgate</h1>
+      <p>Choose what AI agents may do with your mail. Agents see only the accounts and mailboxes you allow here. Changes that give agents more access ask you to confirm before they are saved.</p>
+    </div>
+  </header>
+  <p id="problem" class="problem" role="alert" hidden></p>
 
-  <section>
-    <h2>Accounts</h2>
-    <div id="accounts">Loading…</div>
-    <p class="hint">Only the ticked mailboxes are visible. A mailbox you create later stays hidden until you tick it here.</p>
+  <section aria-labelledby="h-accounts">
+    <h2 id="h-accounts">Accounts</h2>
+    <div class="group" id="accounts"><div class="stack">Loading…</div></div>
+    <p class="foot">Only the ticked mailboxes are visible. A mailbox you create later stays hidden until you tick it here.</p>
   </section>
 
-  <section>
-    <h2>Sending</h2>
-    <div class="row">
-      <label for="send-mode">Agents may send mail</label>
-      <select id="send-mode">
-        <option value="off">Never: agents write drafts, you send them from Mail</option>
-        <option value="open_in_mail">Open the email in Mail, and you press Send</option>
-        <option value="confirm">Send after you confirm each email in a dialog</option>
-        <option value="auto">Send without asking</option>
-      </select>
-    </div>
-    <p class="hint">Sending applies only to accounts set to <em>Full</em>.</p>
-    <p class="hint warn" id="auto-warning" hidden>Without asking, an agent misled by an email could send anything it can read to anyone.</p>
-    <div id="recipients-box">
-      <label for="recipients">Trusted recipients, one per line (a whole domain is written *@example.com)</label>
-      <textarea id="recipients"></textarea>
+  <section aria-labelledby="h-sending">
+    <h2 id="h-sending">Sending</h2>
+    <div class="group">
       <div class="row">
-        <label for="trusted-mode">For mail only to trusted recipients</label>
-        <select id="trusted-mode">
-          <option value="auto">Send without asking</option>
-          <option value="confirm">Send after you confirm</option>
-          <option value="open_in_mail">Open the email in Mail</option>
-          <option value="off">Never send</option>
-        </select>
+        <label for="send-mode" class="label">Agents may send mail</label>
+        <div class="control">
+          <select id="send-mode">
+            <option value="off">Never: agents write drafts, you send them from Mail</option>
+            <option value="open_in_mail">Open the email in Mail, and you press Send</option>
+            <option value="confirm">Send after you confirm each email in a dialog</option>
+            <option value="auto">Send without asking</option>
+          </select>
+        </div>
+      </div>
+      <div class="callout" id="auto-warning" role="note" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5M12 18.2v.1"/></svg>
+        <span>Without asking, an agent misled by an email could send anything it can read to anyone.</span>
+      </div>
+      <div id="recipients-box" class="stack">
+        <label for="recipients">Trusted recipients, one per line</label>
+        <textarea id="recipients" spellcheck="false" placeholder="name@example.com"></textarea>
+        <p class="note">A whole domain is written *@example.com.</p>
+      </div>
+      <div class="row">
+        <label for="trusted-mode" class="label">For mail only to trusted recipients</label>
+        <div class="control">
+          <select id="trusted-mode">
+            <option value="auto">Send without asking</option>
+            <option value="confirm">Send after you confirm</option>
+            <option value="open_in_mail">Open the email in Mail</option>
+            <option value="off">Never send</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <p class="foot">Sending applies only to accounts set to <em>Full</em>.</p>
+  </section>
+
+  <section aria-labelledby="h-saved">
+    <h2 id="h-saved">Saved attachments</h2>
+    <div class="group">
+      <div class="row">
+        <label for="save-folder" class="label">Agents that may save attachments put them in</label>
+        <div class="control"><input type="text" id="save-folder" spellcheck="false"></div>
       </div>
     </div>
   </section>
 
-  <section>
-    <h2>Saved attachments</h2>
-    <div class="row">
-      <label for="save-folder">Agents that may save attachments put them in</label>
-      <input type="text" id="save-folder" size="48">
+  <section aria-labelledby="h-speed">
+    <h2 id="h-speed">Speed</h2>
+    <div class="group">
+      <div class="stack">
+        <p style="margin:0">By default mailgate reads your mail through Mail's scripting, which needs only the permission macOS asked you for the first time. It can read Mail's own index instead, which is much faster on large mailboxes, when macOS gives the program that runs mailgate Full Disk Access.</p>
+        <p class="note">In System Settings, under Privacy &amp; Security, Full Disk Access, switch on:</p>
+      </div>
+      <div id="programs"></div>
+      <div class="last" id="last-server" hidden><span class="dot" id="last-dot"></span><span id="last-text"></span></div>
+      <div class="stack"><button type="button" id="open-fda" class="secondary">Open Full Disk Access settings</button>
+        <p class="note" id="fda-message" role="status"></p></div>
     </div>
   </section>
 
-  <section>
-    <h2>Recent agent activity</h2>
-    <table><thead><tr><th>When</th><th>Action</th><th>Result</th></tr></thead><tbody id="activity"></tbody></table>
+  <section aria-labelledby="h-activity">
+    <h2 id="h-activity">Recent agent activity</h2>
+    <div class="group table-wrap">
+      <table><thead><tr><th>When (UTC)</th><th>Action</th><th>Result</th></tr></thead><tbody id="activity"></tbody></table>
+    </div>
   </section>
-  <p id="others" class="hint" hidden></p>
+  <p id="others" class="foot" hidden></p>
 </main>
-<div class="bar"><div><button id="save" disabled>Save</button><span id="message"></span></div></div>
+<div class="bar"><div><button id="save" disabled>Save</button><span id="message" role="status"></span></div></div>
 
 <script>
 const key = new URLSearchParams(location.hash.slice(1)).get("key") || "";
 history.replaceState(null, "", location.pathname);
 let state = null;
+
+const PRESET_TEXT = {
+  none: "Agents cannot see this account at all.",
+  read_only: "Agents can read messages and nothing else.",
+  read_and_draft: "Agents can read, and write drafts you send yourself.",
+  assistant: "Agents can read, mark, organise, write drafts and save attachments. They cannot send or trash.",
+  full: "Everything in Assistant, plus sending as set under Sending, and moving mail to Trash after your confirmation.",
+  custom: "Set by hand in the policy file. It stays as it is unless you pick another option.",
+};
+
+function kindLabel(acct) {
+  const t = (acct.kind || "").toLowerCase();
+  if (acct.mailboxes.some(m => m.path.startsWith("[Gmail]/"))) return "Gmail";
+  if (t.includes("icloud")) return "iCloud";
+  if (t.includes("imap")) return "IMAP";
+  if (t.includes("ews") || t.includes("exchange")) return "Exchange";
+  if (t.includes("pop")) return "POP";
+  return "";
+}
+
+// Mailbox rows in tree order. A path whose parent is not a listed mailbox gets a group row for each missing ancestor,
+// so a child always sits under its own parent and is indented relative to it.
+function mailboxRows(mailboxes) {
+  const root = {children: new Map()};
+  mailboxes.forEach((mb, index) => {
+    let node = root, path = "";
+    const parts = mb.path.split("/");
+    parts.forEach((part, d) => {
+      path = d ? path + "/" + part : part;
+      if (!node.children.has(part)) node.children.set(part, {part, path, children: new Map()});
+      node = node.children.get(part);
+    });
+    node.mb = mb; node.index = index;
+  });
+  const rows = [];
+  const walk = (node, depth) => {
+    for (const child of node.children.values()) {
+      if (child.mb) rows.push({mb: child.mb, index: child.index, label: child.part, depth});
+      else rows.push({group: true, path: child.path, depth,
+                      label: child.part === "[Gmail]" || child.part === "[Google Mail]" ? "Gmail" : child.part});
+      walk(child, depth + 1);
+    }
+  };
+  walk(root, 0);
+  return rows;
+}
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -126,51 +263,95 @@ function render() {
   problem.textContent = state.problem ? "The current policy file cannot be used: " + state.problem + ". Saving here replaces it." : "";
   const box = document.getElementById("accounts");
   box.replaceChildren();
-  for (const acct of state.accounts) {
-    const select = el("select", {"data-account": acct.name, "aria-label": "Access for " + acct.name});
+  if (!state.accounts.length) box.append(el("div", {className: "stack", text: "Mail has no accounts to show."}));
+  state.accounts.forEach((acct, n) => {
+    const selectId = "preset-" + n;
+    const select = el("select", {id: selectId, "data-account": acct.name});
     const presets = Object.entries(state.presets);
     if (acct.preset === "custom") presets.push(["custom", "Custom: " + acct.capabilities.join(", ") + " (kept as it is)"]);
     for (const [value, label] of presets) select.append(el("option", {value, text: label, selected: value === acct.preset}));
+    const desc = el("p", {className: "note", id: selectId + "-d"});
+    select.setAttribute("aria-describedby", desc.id);
+    const showDesc = () => { desc.textContent = PRESET_TEXT[select.value] || ""; };
+    showDesc();
     const list = el("ul", {className: "boxes"});
-    for (const mb of acct.mailboxes) {
-      const id = "mb-" + acct.name + "-" + mb.path;
-      list.append(el("li", {}, el("input", {type: "checkbox", id, checked: mb.visible, "data-account": acct.name, "data-path": mb.path}),
-        " ", el("label", {htmlFor: id, text: mb.path})));
-    }
-    const count = acct.mailboxes.filter(m => m.visible).length;
-    const details = el("details", {}, el("summary", {text: `Visible mailboxes: ${count} of ${acct.mailboxes.length}`}), list);
+    mailboxRows(acct.mailboxes).forEach(row => {
+      const pad = (10 + 16 * row.depth) + "px";
+      if (row.group) {
+        list.append(el("li", {className: "group-label", style: "padding-left:" + pad}, el("span", {text: row.label, title: row.path})));
+        return;
+      }
+      const id = "mb-" + n + "-" + row.index;
+      list.append(el("li", {style: "padding-left:" + pad},
+        el("input", {type: "checkbox", id, checked: row.mb.visible, "data-account": acct.name, "data-path": row.mb.path}),
+        el("label", {htmlFor: id, text: row.label, title: row.mb.path})));
+    });
+    const summary = el("summary", {});
+    const count = () => { summary.textContent = `Visible mailboxes: ${list.querySelectorAll("input:checked").length} of ${acct.mailboxes.length}`; };
+    count();
+    const details = el("details", {}, summary, list);
     details.hidden = acct.preset === "none";
     select.addEventListener("change", () => {
       details.hidden = select.value === "none";
+      showDesc();
       const boxes = [...list.querySelectorAll("input[type=checkbox]")];
       if (select.value !== "none" && !boxes.some(b => b.checked)) {
         // A newly enabled account starts with every mailbox visible except junk, spam and trash.
-        acct.mailboxes.forEach((mb, i) => { boxes[i].checked = mb.suggested; });
+        const suggested = new Map(acct.mailboxes.map(mb => [mb.path, mb.suggested]));
+        boxes.forEach(b => { b.checked = suggested.get(b.dataset.path); });
       }
+      count();
       dirty();
     });
-    list.addEventListener("change", dirty);
-    box.append(el("div", {className: "account"},
-      el("div", {className: "account-head"}, el("span", {className: "account-name", text: acct.name}), select), details));
-  }
+    list.addEventListener("change", () => { count(); dirty(); });
+    const kind = kindLabel(acct);
+    const title = el("div", {className: "label"},
+      el("label", {htmlFor: selectId, className: "name", text: acct.name}));
+    if (kind) title.firstChild.append(el("span", {className: "badge", text: kind}));
+    box.append(el("div", {className: "stack"},
+      el("div", {className: "row", style: "padding:0"}, title, el("div", {className: "control wide"}, select)),
+      desc, details));
+  });
   document.getElementById("send-mode").value = state.send.mode;
   document.getElementById("recipients").value = state.send.trusted.join("\n");
   document.getElementById("trusted-mode").value = state.send.trusted_mode;
   document.getElementById("save-folder").value = state.save_folder || "";
   toggleRecipients();
+  renderSpeed();
   const tbody = document.getElementById("activity");
   tbody.replaceChildren();
   for (const e of state.activity) {
     const when = (e.time_utc || "").replace("T", " ").slice(0, 16);
     const result = e.decision === "allowed" ? (e.count != null ? e.count + " result(s)" : "done") : (e.reason || e.decision);
-    tbody.append(el("tr", {}, el("td", {text: when}), el("td", {text: e.tool}),
+    tbody.append(el("tr", {}, el("td", {text: when, className: "when"}), el("td", {text: e.tool}),
       el("td", {text: result, className: e.decision === "allowed" ? "" : "refused"})));
   }
-  if (!state.activity.length) tbody.append(el("tr", {}, el("td", {colSpan: 3, text: "No agent has used mailgate yet."})));
+  if (!state.activity.length) tbody.append(el("tr", {}, el("td", {colSpan: 3, className: "empty", text: "No agent has used mailgate yet."})));
   const others = document.getElementById("others");
   others.hidden = !state.other_profiles.length;
   others.textContent = state.other_profiles.length ? "This screen edits the profile '" + state.profile +
     "'. The policy file also has: " + state.other_profiles.join(", ") + ", which stay as they are." : "";
+}
+
+function renderSpeed() {
+  const fast = state.fast_reads || {programs: []};
+  const programs = document.getElementById("programs");
+  programs.replaceChildren();
+  for (const p of fast.programs) {
+    const item = el("div", {className: "program"}, el("div", {className: "for", text: "For " + p.for}),
+      el("div", {className: "file", text: p.name}));
+    if (p.path) item.append(el("code", {className: "path", text: p.path}));
+    programs.append(item);
+  }
+  const last = fast.last_server;
+  const line = document.getElementById("last-server");
+  line.hidden = !last;
+  if (last) {
+    const index = last.read_path === "index";
+    document.getElementById("last-dot").className = "dot" + (index ? " fast" : "");
+    document.getElementById("last-text").textContent = "Last time an agent used mailgate it read through " +
+      (index ? "Mail's index (fast)." : "Mail's scripting (slower).");
+  }
 }
 
 function toggleRecipients() {
@@ -211,6 +392,11 @@ document.getElementById("send-mode").addEventListener("change", () => { toggleRe
 document.getElementById("recipients").addEventListener("input", () => { toggleRecipients(); dirty(); });
 document.getElementById("trusted-mode").addEventListener("change", () => { toggleRecipients(); dirty(); });
 document.getElementById("save-folder").addEventListener("input", dirty);
+document.getElementById("open-fda").addEventListener("click", async () => {
+  const msg = document.getElementById("fda-message");
+  try { await call("/api/open-fda", {}); msg.textContent = "System Settings should be open now."; }
+  catch (err) { msg.textContent = "Could not open System Settings (" + err.message + ")."; }
+});
 document.getElementById("save").addEventListener("click", async () => {
   const button = document.getElementById("save");
   button.disabled = true;

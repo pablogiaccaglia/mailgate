@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import secrets
+import subprocess
+import sys
 import threading
 import webbrowser
 from collections.abc import Callable
@@ -36,6 +39,7 @@ PRESET_NAMES = {
     "full": "Full: also send and move to Trash, each after your confirmation",
 }
 MAX_BODY = 1_000_000
+FDA_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 
 
 def preset_of(capabilities: frozenset[str]) -> str:
@@ -74,6 +78,7 @@ class SettingsApp:
             visible = [b for b in boxes if grant is not None and grant.capabilities_in(b)]
             accounts.append({
                 "name": name,
+                "kind": str(item["type"]) if item.get("type") else None,
                 "preset": preset_of(grant.capabilities) if grant else "none",
                 "capabilities": sorted(grant.capabilities, key=CAPABILITIES.index) if grant else [],
                 "mailboxes": [{"path": b, "visible": b in visible, "suggested": not is_junk_or_trash(b)}
@@ -91,7 +96,25 @@ class SettingsApp:
             "save_folder": (policy.save_folder if policy else None) or str(Path.home() / "Downloads" / "mailgate"),
             "presets": PRESET_NAMES,
             "activity": self.activity(),
+            "fast_reads": self.fast_reads(),
         }
+
+    def fast_reads(self) -> dict:
+        """The programs that need Full Disk Access for the fast read path, and what the last server used."""
+        interpreter = os.path.realpath(sys.executable)
+        out: dict = {"programs": [
+            {"for": "Claude desktop app", "name": os.path.basename(interpreter), "path": interpreter},
+            {"for": "Claude Code and Codex in a terminal", "name": "your terminal app (Terminal, Warp, iTerm)",
+             "path": None},
+        ]}
+        try:
+            seen = json.loads((STATE_DIR / "read_path.json").read_text(encoding="utf-8"))
+            if isinstance(seen, dict) and seen.get("read_path") in ("index", "scripts"):
+                out["last_server"] = {"read_path": seen["read_path"], "time_utc": seen.get("time_utc"),
+                                      "executable": seen.get("executable")}
+        except (OSError, ValueError):
+            pass
+        return out
 
     def activity(self, n: int = 20) -> list[dict]:
         path = STATE_DIR / "audit.jsonl"
@@ -229,10 +252,13 @@ def make_handler(app: SettingsApp, token: str, port_box: list[int]):
             if length <= 0 or length > MAX_BODY:
                 return self._json(400, {"error": "bad request size"})
             body = self.rfile.read(length)  # read before any answer, so a refusal does not reset the connection
-            if self.path != "/api/save":
+            if self.path not in ("/api/save", "/api/open-fda"):
                 return self._json(404, {"error": "not found"})
             if not self._authorised():
                 return self._json(403, {"error": "missing or wrong key"})
+            if self.path == "/api/open-fda":
+                subprocess.run(["open", FDA_PANE], check=False)
+                return self._json(200, {"opened": True})
             try:
                 form = json.loads(body)
             except json.JSONDecodeError:
