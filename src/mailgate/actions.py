@@ -122,11 +122,22 @@ class Actions:
                 raise Refused(f"message {seen.handle} is already in {target!r}")
             plans.append((seen, source))
         results = []
+        # Without Mail's index a Gmail label is invisible: the move adds it, the message keeps its other labels and
+        # its handle, and waiting for the new label to show would only cost time.
+        labels_unseen = not getattr(self.backend, "knows_labels", True) and next(
+            (a.kind for a in self.gate.accounts() if a.name == account), None) == "gmail"
         for seen, source in plans:
             s = seen.summary
             change = journal.before("move", self.gate.profile.name, state(s), account=account, row=s.row, gid=s.gid,
                                     source=source, target=target)
             self.backend.move(account, s.row, self.backend.script_mailbox(s.row), target)
+            if labels_unseen:
+                outcome = (f"Mail was asked to add the label {target!r}; on Gmail the message keeps {source!r} as well,"
+                           " and without fast reads mailgate cannot see labels to confirm it")
+                journal.after(change, "label_added_unconfirmed", state(s))
+                results.append({"handle": seen.handle, "new_handle": seen.handle, "mailboxes": None,
+                                "outcome": outcome})
+                continue
             after = self._wait(s.row, lambda x: x is None or target in x.mailboxes)
             if after is None:
                 follow = [r for r in self.backend.rows_for_gid(s.gid, account) if r != s.row]
@@ -199,7 +210,7 @@ class Actions:
             raise Refused("the subject is longer than 500 characters")
         if len(body) > 200_000:
             raise Refused("the body is longer than 200,000 characters")
-        newest = self.backend.newest_row()
+        newest = self.backend.newest_row(account)
         change = journal.before(action, self.gate.profile.name, {}, account=account,
                                 recipients=len(to_) + len(cc_) + len(bcc_), **details)
         self.backend.save_draft(account, acct.addresses[0], subject, body, to_, cc_, bcc_)
@@ -378,7 +389,7 @@ class Actions:
                                                  recipients=len(recipients)), f"not_confirmed:{choice}")
                     raise Refused("the person did not confirm the send" + (" in time" if choice == "timeout" else "")
                                   + "; the draft is still in Drafts")
-            newest = self.backend.newest_row()
+            newest = self.backend.newest_row(s.account)
             change = journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
                                     recipients=len(recipients), asked=must_ask, mode=mode)
             if mode == "open_in_mail":
@@ -443,6 +454,10 @@ class Actions:
         """
         from .backend import Query
 
+        if getattr(self.backend, "read_path", "index") != "index":
+            # Without the index a search without a mailbox scans the inbox, where the sent copy is not, and polling
+            # a large inbox costs minutes; the sender then stays the one mailgate asked Mail to use.
+            return None
         deadline = self._clock() + self.WAIT_SECONDS
         scope = self.gate.scope(account)
         while True:

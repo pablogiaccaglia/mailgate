@@ -183,7 +183,7 @@ class FakeMail:
         m.cc = tuple(cc)
         self.last_draft = {"sender": sender, "to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body}
 
-    def newest_row(self) -> int:
+    def newest_row(self, account: str = "") -> int:
         return self._next_row
 
     attachment_data: dict = field(default_factory=dict)  # (row, name) -> bytes held in the "message file"

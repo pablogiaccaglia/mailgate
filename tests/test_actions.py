@@ -567,3 +567,29 @@ def test_saved_attachment_is_quarantined(mail, tmp_path, monkeypatch):
 @pytest.mark.parametrize("subject", ["Two  spaces", "Emoji \u2764\ufe0f here", "Tab\there"])
 def test_draft_is_found_whatever_the_subject_holds(mail, subject):
     assert actions(mail).draft("Work", ["bob@example.com"], subject, "Body")["handle"]
+
+
+def test_scripting_path_skips_the_sent_copy_lookup(mail):
+    # Without the index the lookup would poll the inbox, where the sent copy is not; the reply names the sender asked.
+    acts, _ = sender_actions(mail, send_policy("allowlist", ["*@example.com"]))
+    mail.read_path = "scripts"
+    real_send = mail.send_message
+    mail.send_message = lambda account, sender, *rest: real_send(account, "other@example.org", *rest)
+    searched = []
+    real_search = mail.search
+    mail.search = lambda q: searched.append(q) or real_search(q)
+    out = acts.send(a_draft(acts))
+    assert out["outcome"] == "sent" and out["warning"] is None
+    assert not [q for q in searched if q.subject and not q.drafts]
+
+
+def test_gmail_move_on_the_scripting_path_does_not_wait_for_labels(mail):
+    policy = copy.deepcopy(POLICY)
+    policy["accounts"]["Gmail"]["max"].append("organize")
+    policy["profiles"]["assistant"]["accounts"]["Gmail"] = {"capabilities": ["read", "organize"]}
+    mail.knows_labels = False
+    acts = actions(mail, policy)
+    seen = acts.gate.search(account="Gmail", mailbox="INBOX", page_size=1)[0]
+    acts._wait = lambda *a, **k: pytest.fail("waited for a label the backend cannot see")
+    out = acts.move([seen.handle], "Medical", from_mailbox="INBOX")[0]
+    assert "cannot see labels" in out["outcome"] and out["new_handle"] == seen.handle

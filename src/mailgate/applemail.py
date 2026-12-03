@@ -303,7 +303,7 @@ class AppleMail:
         run_script("draft.applescript", sender, subject, body, "\n".join(to), "\n".join(cc), "\n".join(bcc),
                    writes_account=account)
 
-    def newest_row(self) -> int:
+    def newest_row(self, account: str = "") -> int:
         return self.index.newest_row()
 
     def attachment_bytes(self, row: int, name: str) -> bytes | None:

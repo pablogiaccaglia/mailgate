@@ -149,6 +149,7 @@ class ScriptMail:
         self._accounts: tuple[float, dict[str, Account]] | None = None
         self._trees: dict[str, tuple[float, list[str]]] = {}
         self._cache: OrderedDict[int, _Entry] = OrderedDict()
+        self._moved_to: dict[str, list[str]] = {}  # account -> mailboxes this process moved messages into, newest last
 
     # layout ---------------------------------------------------------------------------------------------------
     def _tree(self, account: str) -> list[str]:
@@ -320,7 +321,26 @@ class ScriptMail:
         return fresh
 
     def rows_for_gid(self, gid: int, account: str) -> list[int]:
-        return []
+        """Rows of the message with this gid in the mailboxes this process last moved messages into.
+
+        A move on an IMAP server gives the message a new id in its new mailbox, and only the RFC Message-ID (hashed
+        into the gid) stays, so the moved copy is looked for by gid in the scanned window of those mailboxes. Every
+        mailbox searched is one the gate let a move target, so it is visible."""
+        rows = {r for r, e in self._cache.items() if e.account == account and e.summary.gid == gid}
+        for path in reversed(self._moved_to.get(account, [])):
+            drafts = self._drafts_path(account)
+            for first in range(1, self.SCAN_LIMIT + 1, self.PAGE_SIZE):
+                page = self._page(account, path, first)
+                for fields in page:
+                    summary, rfc_id = self._summary(fields, account, path, drafts)
+                    if summary.gid == gid:
+                        self._remember(summary, account, path, rfc_id)
+                        rows.add(summary.row)
+                if len(page) < self.PAGE_SIZE:
+                    break
+            if rows:
+                break
+        return sorted(rows)
 
     def _entry(self, row: int) -> _Entry:
         entry = self._cache.get(row)
@@ -348,6 +368,8 @@ class ScriptMail:
 
     def move(self, account: str, row: int, via: str, target: str) -> None:
         self._run("move.js", account, via, str(row), target, writes_account=account)
+        recent = [p for p in self._moved_to.get(account, []) if p != target][-4:]
+        self._moved_to[account] = [*recent, target]
 
     def create_mailbox(self, account: str, path: str) -> bool:
         result = self._run("create_mailbox.applescript", account, path, writes_account=account)
@@ -361,9 +383,18 @@ class ScriptMail:
         self._run("draft.applescript", sender, subject, body, "\n".join(to), "\n".join(cc), "\n".join(bcc),
                   writes_account=account)
 
-    def newest_row(self) -> int:
-        """The largest row id this process has listed; 0 before any listing."""
-        return max(self._cache, default=0)
+    def newest_row(self, account: str = "") -> int:
+        """The largest row this process has listed, and at least the newest message in the account's Drafts.
+
+        Mail numbers messages in the order they arrive, so a draft saved after this call has a larger row than every
+        draft already there, including one this process never listed. Drafts mailboxes are small, so one page is
+        cheap."""
+        newest = max(self._cache, default=0)
+        drafts = self._drafts_path(account) if account else None
+        if drafts is not None:
+            rows = self._page(account, drafts, 1)
+            newest = max([newest, *(int(r[0]) for r in rows)])
+        return newest
 
     def attachment_bytes(self, row: int, name: str) -> bytes | None:
         self._entry(row)
@@ -380,6 +411,14 @@ class ScriptMail:
                            timeout=60, writes_account=account)
         if result.get("sent") is not True:
             raise MailError("Mail did not accept the message for sending")
+
+    def open_compose(
+        self, account: str, sender: str, subject: str, body: str, to: list[str], cc: list[str], bcc: list[str]
+    ) -> None:
+        result = self._run("open_compose.applescript", sender, subject, body, "\n".join(to), "\n".join(cc),
+                           "\n".join(bcc), timeout=60, writes_account=account)
+        if result.get("opened") is not True:
+            raise MailError("Mail did not open the message")
 
     def trash(self, account: str, row: int) -> None:
         self._run("trash.js", account, self.script_mailbox(row), str(row), writes_account=account)

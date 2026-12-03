@@ -67,6 +67,8 @@ class FakeRunner:
             return {"created": True}
         if name == "send.applescript":
             return {"sent": True}
+        if name == "open_compose.applescript":
+            return {"opened": True}
         return {}
 
     def pages(self, account=None, path=None):
@@ -393,3 +395,36 @@ def test_gids_fit_in_a_handle():
         gid = gid_for(f"<msg-{i}@example.com>", "Work", i)
         assert 0 < gid < 10**15
         assert parse_handle(f"m1-{i + 1}-{gid}") == (i + 1, gid)
+
+
+def test_newest_row_reads_the_account_drafts(runner):
+    # A draft this process never listed still counts, so a new draft with the same subject is told apart from it.
+    runner.boxes[("Work", "Drafts")] = [fields(4321, "Old draft")]
+    mail = ScriptMail(runner)
+    assert mail.newest_row("Work") == 4321
+    assert runner.pages("Work", "Drafts")
+
+
+def test_open_compose_runs_the_compose_script(runner):
+    mail = ScriptMail(runner)
+    mail.open_compose("Work", "me@example.com", "Hi", "Body", ["ann@example.com"], [], [])
+    assert runner.calls[-1][0] == "open_compose.applescript"
+    with pytest.raises(MailError, match="did not open"):
+        ScriptMail(lambda *a, **k: {}).open_compose("Work", "me@example.com", "Hi", "Body", ["ann@example.com"], [], [])
+
+
+def test_a_moved_message_is_found_again_by_its_message_id(runner):
+    # IMAP gives the moved copy a new id; it is found in the target mailbox through the RFC Message-ID.
+    runner.boxes[("Work", "HR")] = []
+    mail = ScriptMail(runner)
+    old = mail.search(Query(scope=scope(Work={"INBOX", "HR"}), mailbox=("Work", "INBOX"), limit=1))[0]
+    mail.move("Work", old.row, "INBOX", "HR")
+    runner.boxes[("Work", "HR")] = [fields(5000, old.subject, rfc=f"<{old.row}@example.com>")]
+    assert 5000 in mail.rows_for_gid(old.gid, "Work")
+    assert mail.summary(5000).mailboxes == ("HR",)
+
+
+def test_rows_for_gid_scans_nothing_before_a_move(runner):
+    mail = ScriptMail(runner)
+    assert mail.rows_for_gid(12345, "Work") == []
+    assert not runner.pages()

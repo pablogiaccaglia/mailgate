@@ -11,9 +11,9 @@ import time
 import pytest
 
 from mailgate.actions import Actions
-from mailgate.applemail import AppleMail
 from mailgate.gate import Gate, Refused
 from mailgate.policy import parse_policy
+from mailgate.scriptmail import default_backend
 
 pytestmark = pytest.mark.live_send
 
@@ -25,13 +25,14 @@ def ctx():
         pytest.skip("set MAILGATE_TEST_ACCOUNT")
     os.environ["MAILGATE_ONLY_WRITE_ACCOUNT"] = account
     caps = ["read", "draft", "send", "trash"]
+    backend = default_backend()  # the scripting path with MAILGATE_READ_PATH=scripts
     policy = parse_policy({
         "version": 1,
-        "accounts": {account: {"uuid": {a.name: a.uuid for a in AppleMail().accounts()}[account], "max": caps}},
+        "accounts": {account: {"uuid": {a.name: a.uuid for a in backend.accounts()}[account], "max": caps}},
         "default_profile": "live",
         "profiles": {"live": {"accounts": {account: {"capabilities": caps}}, "send": {"mode": "confirm"}}},
     })
-    gate = Gate(policy, AppleMail())
+    gate = Gate(policy, backend)
     state = {}
     yield gate, Actions(gate), account, state
     os.environ.pop("MAILGATE_ONLY_WRITE_ACCOUNT", None)
