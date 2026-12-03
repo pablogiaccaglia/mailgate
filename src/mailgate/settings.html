@@ -60,6 +60,8 @@
   .boxes li { display: flex; gap: 8px; align-items: center; padding: 3px 10px; }
   .boxes label { min-width: 0; overflow-wrap: anywhere; flex: 1; }
   .boxes li:hover { background: var(--hover); }
+  .boxes li.group-label { color: var(--muted); font-size: 12px; font-weight: 600; padding-top: 6px; padding-bottom: 2px; overflow-wrap: anywhere; }
+  .boxes li.group-label:hover { background: none; }
   .callout { margin: 0; padding: 11px 16px; background: var(--warn-bg); color: var(--warn-ink); display: flex; gap: 10px;
              align-items: flex-start; border-top: 1px solid var(--warn-line); }
   .callout svg { flex: none; margin-top: 2px; }
@@ -209,6 +211,33 @@ function kindLabel(acct) {
   return "";
 }
 
+// Mailbox rows in tree order. A path whose parent is not a listed mailbox gets a group row for each missing ancestor,
+// so a child always sits under its own parent and is indented relative to it.
+function mailboxRows(mailboxes) {
+  const root = {children: new Map()};
+  mailboxes.forEach((mb, index) => {
+    let node = root, path = "";
+    const parts = mb.path.split("/");
+    parts.forEach((part, d) => {
+      path = d ? path + "/" + part : part;
+      if (!node.children.has(part)) node.children.set(part, {part, path, children: new Map()});
+      node = node.children.get(part);
+    });
+    node.mb = mb; node.index = index;
+  });
+  const rows = [];
+  const walk = (node, depth) => {
+    for (const child of node.children.values()) {
+      if (child.mb) rows.push({mb: child.mb, index: child.index, label: child.part, depth});
+      else rows.push({group: true, path: child.path, depth,
+                      label: child.part === "[Gmail]" || child.part === "[Google Mail]" ? "Gmail" : child.part});
+      walk(child, depth + 1);
+    }
+  };
+  walk(root, 0);
+  return rows;
+}
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -246,13 +275,16 @@ function render() {
     const showDesc = () => { desc.textContent = PRESET_TEXT[select.value] || ""; };
     showDesc();
     const list = el("ul", {className: "boxes"});
-    acct.mailboxes.forEach((mb, i) => {
-      const id = "mb-" + n + "-" + i;
-      const parts = mb.path.split("/");
-      const li = el("li", {}, el("input", {type: "checkbox", id, checked: mb.visible, "data-account": acct.name, "data-path": mb.path}),
-        el("label", {htmlFor: id, text: parts[parts.length - 1] || mb.path, title: mb.path}));
-      li.style.paddingLeft = (10 + 16 * (parts.length - 1)) + "px";
-      list.append(li);
+    mailboxRows(acct.mailboxes).forEach(row => {
+      const pad = (10 + 16 * row.depth) + "px";
+      if (row.group) {
+        list.append(el("li", {className: "group-label", style: "padding-left:" + pad}, el("span", {text: row.label, title: row.path})));
+        return;
+      }
+      const id = "mb-" + n + "-" + row.index;
+      list.append(el("li", {style: "padding-left:" + pad},
+        el("input", {type: "checkbox", id, checked: row.mb.visible, "data-account": acct.name, "data-path": row.mb.path}),
+        el("label", {htmlFor: id, text: row.label, title: row.mb.path})));
     });
     const summary = el("summary", {});
     const count = () => { summary.textContent = `Visible mailboxes: ${list.querySelectorAll("input:checked").length} of ${acct.mailboxes.length}`; };
@@ -265,7 +297,8 @@ function render() {
       const boxes = [...list.querySelectorAll("input[type=checkbox]")];
       if (select.value !== "none" && !boxes.some(b => b.checked)) {
         // A newly enabled account starts with every mailbox visible except junk, spam and trash.
-        acct.mailboxes.forEach((mb, i) => { boxes[i].checked = mb.suggested; });
+        const suggested = new Map(acct.mailboxes.map(mb => [mb.path, mb.suggested]));
+        boxes.forEach(b => { b.checked = suggested.get(b.dataset.path); });
       }
       count();
       dirty();
