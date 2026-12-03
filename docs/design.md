@@ -233,9 +233,10 @@ Support/Claude/uv-runtime/python/`. On the development Mac on 3 December 2026, t
 the Mail control consent once it was granted, while `uv` started the same way was refused. The grant is still shared:
 any program that starts that Python with responsibility disclaimed receives it, and the app keeps one copy of each
 Python version for all its `uv` extensions, so another extension on the same version could do so deliberately. The
-difference from a grant on `uv` is that this takes a deliberate step. If the disclaimed exec fails, the server carries
-on in the same process under `uv`'s responsibility: it falls back to the scripting path, and macOS then asks whether
-`uv` may control Mail, which the owner should refuse. The grant lapses when the app installs a newer Python for the
+difference from a grant on `uv` is that this takes a deliberate step. If the disclaimed exec fails, for example on a
+macOS release without that call, the server stays closed as it does for an unusable policy: it offers only
+`mail_policy`, which tells the agent that mailgate cannot start with its own permissions, writes the reason to the
+app's log for mailgate, and never talks to Mail from a process macOS would hold `uv` responsible for. The grant lapses when the app installs a newer Python for the
 extension, and doctor and the agent's notice then report the scripting fallback. `mailgate doctor` reports whether the
 desktop app has mailgate as an extension, as an entry in its configuration file, or both, which makes the app run two
 servers with the same tools, and `mailgate install claude-desktop` declines to add the entry while the extension is

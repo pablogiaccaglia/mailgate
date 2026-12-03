@@ -9,8 +9,9 @@ every ``uv`` extension in the app without any further step, and its path changes
 When the extension's manifest sets ``MAILGATE_DISCLAIM=1``, the server therefore executes itself again in place
 (``POSIX_SPAWN_SETEXEC``) with responsibility disclaimed (``responsibility_spawnattrs_setdisclaim``, the call the
 Claude app's own helper uses). The process keeps its id, its parent and its standard streams, and from then on macOS
-checks mailgate's own Python. If the call fails, the server carries on in the same process, where macOS keeps checking
-the program that started it.
+checks mailgate's own Python. If the call fails, the server stays closed: it offers only ``mail_policy``, which states
+the problem, and never talks to Mail from a process macOS would hold ``uv`` responsible for, so no consent prompt for
+``uv`` appears.
 """
 
 from __future__ import annotations
@@ -61,12 +62,15 @@ def exec_disclaimed(argv: list[str], env: dict[str, str]) -> None:
         libc.posix_spawnattr_destroy(ctypes.byref(attr))
 
 
-def restart_disclaimed() -> None:
-    """Replace this process with a disclaimed copy of itself when the manifest asks for it. Returns when no restart
-    is wanted or the restart failed; the server then carries on here."""
+def restart_disclaimed() -> str | None:
+    """Replace this process with a disclaimed copy of itself when the manifest asks for it. Returns None when no
+    restart is wanted, and the reason when the restart failed, in which case the server must not use Mail."""
     if not wanted():
-        return
+        return None
+    reason = "could not restart with its own macOS permissions (the call returned)"
     try:
         exec_disclaimed([sys.executable, *sys.orig_argv[1:]], {**os.environ, DONE: "1"})
     except (AttributeError, OSError) as exc:
-        print(f"mailgate: could not restart with its own macOS permissions ({exc}); continuing", file=sys.stderr)
+        reason = f"could not restart with its own macOS permissions ({exc})"
+    print(f"mailgate: {reason}; offering only mail_policy", file=sys.stderr)
+    return reason

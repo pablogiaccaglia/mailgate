@@ -46,6 +46,9 @@ UNTRUSTED_NOTE = (
 )
 AGENT_POLICY_PROBLEM = ("mailgate is not usable right now because its policy file cannot be used; the mailbox owner"
                         " can run 'mailgate doctor' to see why")
+AGENT_RESTART_PROBLEM = ("mailgate is not usable right now because the desktop extension could not start with its own"
+                         " macOS permissions; the mailbox owner can find the reason in the Claude app's log for"
+                         " mailgate")
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 CHANGE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 
@@ -53,8 +56,11 @@ CHANGE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHi
 class Runtime:
     """The policy, the profile and the backend behind one server process."""
 
-    def __init__(self, policy_path: Path, profile: str | None, backend_factory: Callable[[], Backend]):
+    def __init__(self, policy_path: Path, profile: str | None, backend_factory: Callable[[], Backend],
+                 blocked: str | None = None):
         self.policy_path = policy_path
+        # Set when the desktop extension's disclaimed restart failed: nothing may reach Mail from this process.
+        self.blocked = blocked
         self.profile_name = profile
         self._backend_factory = backend_factory
         self._backend: Backend | None = None
@@ -94,6 +100,8 @@ class Runtime:
         return self._backend
 
     def gate(self) -> Gate:
+        if self.blocked:
+            raise Refused(AGENT_RESTART_PROBLEM)
         self.reload()
         if self.policy is None:
             raise Refused(AGENT_POLICY_PROBLEM)
@@ -102,7 +110,7 @@ class Runtime:
         return self.gate_
 
     def granted(self) -> frozenset[str]:
-        if self.policy is None:
+        if self.blocked or self.policy is None:
             return frozenset()
         return self.policy.profile(self.profile_name).granted()
 
@@ -202,6 +210,8 @@ def build_server(runtime: Runtime) -> MCPServer:
 
     @tool("mail_policy", None, "What the mailbox owner allows you to do: accounts, mailboxes, actions, send rules.")
     def mail_policy() -> dict:
+        if runtime.blocked:
+            return {"usable": False, "problem": AGENT_RESTART_PROBLEM, "tools": ["mail_policy"]}
         runtime.reload()
         if runtime.policy is None:
             # The reason can name accounts or profiles outside this one, so the agent gets only a plain notice.
@@ -443,8 +453,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     from .disclaim import restart_disclaimed
 
-    restart_disclaimed()  # replaces this process when the desktop extension asks for it
-    runtime = Runtime(args.policy, args.profile or None, _default_backend)
+    # Replaces this process when the desktop extension asks for it; a failure leaves the server closed.
+    blocked = restart_disclaimed()
+    runtime = Runtime(args.policy, args.profile or None, _default_backend, blocked=blocked)
     build_server(runtime).run()
 
 

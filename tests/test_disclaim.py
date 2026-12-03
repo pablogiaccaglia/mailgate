@@ -46,15 +46,44 @@ def test_exec_disclaimed_replaces_the_process_and_macos_holds_it_responsible():
     assert res.returncode == 7, res.stderr
 
 
-def test_restart_carries_on_here_when_the_exec_fails(monkeypatch, capsys):
+@pytest.mark.parametrize("error", [OSError(1, "refused"), AttributeError("no such symbol")])
+def test_restart_reports_why_when_the_exec_fails(monkeypatch, capsys, error):
     monkeypatch.setattr(disclaim, "wanted", lambda: True)
 
     def broken(argv, env):
-        raise OSError(1, "refused")
+        raise error
 
     monkeypatch.setattr(disclaim, "exec_disclaimed", broken)
+    assert "could not restart" in disclaim.restart_disclaimed()
+    assert "only mail_policy" in capsys.readouterr().err
+
+
+def test_no_restart_wanted_means_no_problem(monkeypatch):
+    monkeypatch.setattr(disclaim, "wanted", lambda: False)
     assert disclaim.restart_disclaimed() is None
-    assert "continuing" in capsys.readouterr().err
+
+
+def test_a_failed_restart_leaves_only_mail_policy_and_never_builds_the_backend(tmp_path, monkeypatch):
+    import asyncio
+    import json
+
+    from mailgate.server import AGENT_RESTART_PROBLEM, Runtime, build_server
+
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"version": 1, "default_profile": "p", "profiles": {"p": {"accounts": {
+        "Work": {"capabilities": ["read", "draft"]}}}}}))
+
+    def no_backend():
+        raise AssertionError("the backend must not be built")
+
+    runtime = Runtime(policy, None, no_backend, blocked="could not restart")
+    assert runtime.granted() == frozenset()
+    mcp = build_server(runtime)
+    tools = asyncio.run(mcp.list_tools())
+    assert [t.name for t in tools] == ["mail_policy"]
+    result = asyncio.run(mcp.call_tool("mail_policy", {}))
+    answer = json.loads(result.content[0].text)
+    assert answer == {"usable": False, "problem": AGENT_RESTART_PROBLEM, "tools": ["mail_policy"]}
 
 
 def test_restart_replays_the_interpreter_command_line(monkeypatch):
@@ -69,7 +98,7 @@ def test_restart_replays_the_interpreter_command_line(monkeypatch):
 
 def test_server_main_asks_for_the_restart_before_serving(monkeypatch, tmp_path):
     order = []
-    monkeypatch.setattr(disclaim, "restart_disclaimed", lambda: order.append("restart"))
+    monkeypatch.setattr(disclaim, "restart_disclaimed", lambda: order.append("restart") or None)
 
     class Fake:
         def run(self):

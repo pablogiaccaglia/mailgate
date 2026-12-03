@@ -471,7 +471,7 @@ None at the moment.
 
 ## Log
 
-- 3 Dec 2026, late evening: audit of the extension work with a Claude reviewer and Codex (`program/AUDIT-2026-12-03c.md`); the restart now executes the server again in place, the bundle is built from a git commit, and the review's other findings are fixed. v0.1.2 follows (step 7.5).
+- 3 Dec 2026, late evening: audit of the extension work with a Claude reviewer and Codex (`program/AUDIT-2026-12-03c.md`); the restart now executes the server again in place, the bundle is built from a git commit, and the review's other findings are fixed. On Pablo's choice a failed restart leaves the server closed (only `mail_policy`) instead of carrying on under `uv`. v0.1.2 follows (step 7.5).
 - 3 Dec 2026, evening: desktop extension (step 4.4) built and checked live in the Claude desktop app; on Pablo's choice it restarts itself disclaimed so macOS checks its own Python. The development Mac's desktop app now runs the extension; its old config entry is backed up in `~/.local/state/mailgate`.
 - 3 Dec 2026: v0.1.1 released with the audit fixes, on Pablo's word.
 - 3 Dec 2026, after the release: full audit of the work against every request (`program/AUDIT-2026-12-03b.md`).
