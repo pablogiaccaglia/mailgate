@@ -4,7 +4,7 @@ import json
 import pytest
 
 import mailgate.settings as settings
-from mailgate.policy import load_policy
+from mailgate.policy import load_policy, parse_policy
 from mailgate.settings import SettingsApp, serve
 
 UUID = "6F1C2A3B-0000-4000-8000-000000000001"
@@ -194,3 +194,19 @@ def test_open_fda_is_refused_without_key_or_from_a_foreign_origin(running, monke
     monkeypatch.setattr(settings.subprocess, "run", lambda *a, **k: calls.append(a))
     args = {"key": key, **kwargs}
     assert request(port, "POST", "/api/open-fda", body={}, **args)[0] == 403 and calls == []
+
+
+def test_tool_lists_change_when_trusted_recipients_add_sending():
+    from mailgate.settings import _tool_lists
+
+    def pol(send):
+        return parse_policy({"version": 1, "accounts": {"Work": {"uuid": "6F1C2A3B-0000-4000-8000-000000000001",
+                                                                 "max": ["read", "send"]}},
+                             "default_profile": "p", "profiles": {"p": {"accounts": {"Work": {
+                                 "capabilities": ["read", "send"]}}, "send": send}}})
+
+    off = pol({"mode": "off"})
+    trusted = pol({"mode": "off", "trusted": {"recipients": ["a@example.com"], "mode": "auto"}})
+    assert _tool_lists(off) != _tool_lists(trusted)
+    assert _tool_lists(pol({"mode": "confirm"})) != _tool_lists(pol({"mode": "auto"}))  # the forced prompt goes
+    assert _tool_lists(pol({"mode": "auto"})) == _tool_lists(pol({"mode": "open_in_mail"}))

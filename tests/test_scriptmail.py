@@ -35,6 +35,8 @@ class FakeRunner:
             "Gmail": ["INBOX", "[Gmail]/All Mail", "[Gmail]/Drafts", "[Gmail]/Spam", "Medical"],
         }
         self.boxes: dict[tuple[str, str], list[list]] = {}
+        self.bcc: list[str] = []
+        self.attachments: list[str] = []
         self.calls: list[tuple] = []
         self.one: dict[tuple[str, str, int], list] = {}
         self.fail_one = False
@@ -62,7 +64,8 @@ class FakeRunner:
                     return message
             raise MailError("Mail has no such object")
         if name == "message.js":
-            return {"content": "  Body\n\n\n text ", "to": ["me@example.com"], "cc": []}
+            return {"content": "  Body\n\n\n text ", "to": ["me@example.com"], "cc": [], "bcc": self.bcc,
+                    "attachments": self.attachments}
         if name == "create_mailbox.applescript":
             return {"created": True}
         if name == "send.applescript":
@@ -428,3 +431,20 @@ def test_rows_for_gid_scans_nothing_before_a_move(runner):
     mail = ScriptMail(runner)
     assert mail.rows_for_gid(12345, "Work") == []
     assert not runner.pages()
+
+
+def test_message_carries_bcc_and_attachment_names(runner):
+    # A send refuses a draft with attachments and keeps Bcc only if the read path reports them.
+    runner.bcc, runner.attachments = ["hidden@example.com"], ["report.pdf"]
+    mail = ScriptMail(runner)
+    row = mail.search(Query(scope=scope(Work={"INBOX"}), limit=1))[0].row
+    msg = mail.message(row, 1000)
+    assert msg.bcc == ("hidden@example.com",) and [a.name for a in msg.attachments] == ["report.pdf"]
+
+
+def test_message_with_an_incomplete_answer_raises(runner):
+    mail = ScriptMail(runner)
+    row = mail.search(Query(scope=scope(Work={"INBOX"}), limit=1))[0].row
+    mail._run = lambda name, *a, **k: {"content": "x", "to": [], "cc": []} if name == "message.js" else runner(name, *a)
+    with pytest.raises(MailError, match="lacks bcc, attachments"):
+        mail.message(row, 1000)

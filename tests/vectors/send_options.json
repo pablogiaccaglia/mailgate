@@ -155,6 +155,85 @@
         "Anna@Example.com"
       ],
       "expect": "auto"
+    },
+    {
+      "why": "a stricter trusted option holds when another recipient is added",
+      "send": {
+        "mode": "auto",
+        "trusted": {
+          "recipients": [
+            "boss@example.com"
+          ],
+          "mode": "off"
+        }
+      },
+      "recipients": [
+        "boss@example.com",
+        "x@example.net"
+      ],
+      "expect": "off"
+    },
+    {
+      "why": "a stricter trusted option applies to its own recipients",
+      "send": {
+        "mode": "auto",
+        "trusted": {
+          "recipients": [
+            "*@example.com"
+          ],
+          "mode": "confirm"
+        }
+      },
+      "recipients": [
+        "a@example.com"
+      ],
+      "expect": "confirm"
+    },
+    {
+      "why": "recipients outside a stricter list keep the profile's option",
+      "send": {
+        "mode": "auto",
+        "trusted": {
+          "recipients": [
+            "*@example.com"
+          ],
+          "mode": "confirm"
+        }
+      },
+      "recipients": [
+        "x@example.net"
+      ],
+      "expect": "auto"
+    },
+    {
+      "why": "between options of the same rank the profile's option wins",
+      "send": {
+        "mode": "confirm",
+        "trusted": {
+          "recipients": [
+            "*@example.com"
+          ],
+          "mode": "open_in_mail"
+        }
+      },
+      "recipients": [
+        "a@example.com",
+        "x@example.net"
+      ],
+      "expect": "confirm"
+    },
+    {
+      "why": "older files with recipients under confirm still ask for everyone",
+      "send": {
+        "mode": "confirm",
+        "recipients": [
+          "*@example.com"
+        ]
+      },
+      "recipients": [
+        "a@example.com"
+      ],
+      "expect": "confirm"
     }
   ]
 }

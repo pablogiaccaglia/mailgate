@@ -34,7 +34,8 @@ from datetime import UTC, datetime
 from email.utils import parseaddr
 
 from .backend import Account, Backend, Mailbox, MailError, Message, Query, Summary
-from .sanitize import cap, tidy
+from .index import message_from_script
+from .sanitize import tidy
 from .scripts import run_script
 
 GMAIL_PARENTS = ("[Gmail]/", "[Google Mail]/")
@@ -354,8 +355,7 @@ class ScriptMail:
         if summary is None:
             raise MailError("the message is not available; search again")
         result = self._run("message.js", entry.account, self._address(entry), str(row))
-        text = tidy(result.get("content") or "")
-        return Message(summary, tuple(result.get("to") or ()), tuple(result.get("cc") or ()), cap(text, max_chars))
+        return message_from_script(summary, result, max_chars)
 
     # changes --------------------------------------------------------------------------------------------------
     def script_mailbox(self, row: int) -> str:

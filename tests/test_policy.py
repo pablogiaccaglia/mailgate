@@ -84,7 +84,7 @@ FAIL_CLOSED = {
     ),
     "bad send mode": (lambda d: d["profiles"]["assistant"].update(send={"mode": "always"}), "'mode' must be one of"),
     "recipients with a new mode": (
-        lambda d: d["profiles"]["assistant"].update(send={"mode": "confirm", "recipients": ["*@example.com"]}),
+        lambda d: d["profiles"]["assistant"].update(send={"mode": "auto", "recipients": ["*@example.com"]}),
         "under 'trusted'",
     ),
     "trusted with a legacy mode": (

@@ -24,6 +24,7 @@ from pathlib import Path
 from . import confirm, journal, scripts
 from .backend import MailError, Summary
 from .gate import Gate, Refused, Visible, make_handle
+from .policy import SEND_RANK
 from .sanitize import tidy
 
 # Plain ASCII before the @: no invisible or direction-changing characters that could disguise an address.
@@ -371,7 +372,9 @@ class Actions:
         if mode == "off":
             raise Refused("sending to these recipients is off under the active policy; the person sends this draft"
                           " from Mail")
-        outside = [r for r in recipients if not rules.is_trusted(r)] if rules.trusted_mode is not None else []
+        # Name the recipients that kept the draft from the looser trusted option (only when that option is looser).
+        looser = rules.trusted_mode is not None and SEND_RANK[rules.trusted_mode] > SEND_RANK[rules.mode]
+        outside = [r for r in recipients if not rules.is_trusted(r)] if looser else []
         must_ask = mode == "confirm"
         # One send at a time across every mailgate process, from the cap check until the send is recorded, so
         # parallel calls cannot all pass the cap while a dialog is open.

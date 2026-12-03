@@ -17,8 +17,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .backend import Account, Mailbox, MailError, Message, Query, Summary
-from .index import IndexReader, MailboxRow, attachments_from_names, build_filters, summary_from_row
-from .sanitize import attachment_payload, cap, parse_rfc822, read_emlx, tidy
+from .index import (
+    IndexReader,
+    MailboxRow,
+    attachments_from_names,
+    build_filters,
+    message_from_script,
+    summary_from_row,
+)
+from .sanitize import attachment_payload, cap, parse_rfc822, read_emlx
 from .scripts import run_script
 
 
@@ -268,10 +275,7 @@ class AppleMail:
             return Message(summary, to or parsed.to, cc or parsed.cc, cap(parsed.text, max_chars), attachments,
                            parsed.bcc)
         result = run_script("message.js", summary.account, self._name(summary.account, box.path), str(row))
-        text = tidy(result.get("content") or "")
-        return Message(
-            summary, to or tuple(result.get("to") or ()), cc or tuple(result.get("cc") or ()), cap(text, max_chars)
-        )
+        return message_from_script(summary, result, max_chars, to, cc)
 
     # changes ----------------------------------------------------------------------------------------------------
     def script_mailbox(self, row: int) -> str:

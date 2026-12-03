@@ -280,3 +280,11 @@ def test_scripting_path_leaves_out_gmail_rules_that_need_labels(mail, rule, over
 def test_index_path_keeps_label_rules(mail):
     gate = Gate(parse_policy(POLICY), mail)
     assert "Gmail" in [a.name for a in gate.accounts()]
+
+
+def test_scripting_path_counts_come_from_mail_without_scanning(mail):
+    # With a hidden mailbox the index path counts through the scope; the scripting path must not scan at all.
+    mail.knows_labels = False
+    mail.count = lambda q: pytest.fail("counted through the scope on the scripting path")
+    gate = Gate(parse_policy(POLICY), mail)
+    assert gate.mailbox_counts("Work")

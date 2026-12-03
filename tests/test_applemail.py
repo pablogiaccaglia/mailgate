@@ -210,12 +210,13 @@ def test_message_body_falls_back_to_a_script(backend, monkeypatch):
         if name == "mailboxes.js":
             return ["INBOX", "HR", "Clients", "Clients/ACME"]
         calls.append((name, args))
-        return {"content": "Plain body\u200b", "to": [], "cc": []}
+        return {"content": "Plain body\u200b", "to": [], "cc": [], "bcc": ["b@example.com"], "attachments": ["a.pdf"]}
 
     monkeypatch.setattr(applemail, "run_script", fake)
     backend._trees.clear()
     msg = backend.message(103, 1000)
     assert msg.text == "Plain body"
+    assert msg.bcc == ("b@example.com",) and [a.name for a in msg.attachments] == ["a.pdf"]
     assert calls == [("message.js", ("Work", "Clients/ACME", "103"))]
 
 

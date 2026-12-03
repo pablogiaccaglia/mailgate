@@ -107,11 +107,16 @@ class SendRules:
         """True when some draft can reach Mail's Send (so ``mail_send`` exists)."""
         return any(m != "off" for m in self.modes())
 
+    def option_of(self, address: str) -> str:
+        """The option for mail to this one address."""
+        return self.trusted_mode if self.trusted_mode is not None and self.is_trusted(address) else self.mode
+
     def mode_for(self, recipients: Iterable[str]) -> str:
-        recipients = list(recipients)
-        if self.trusted_mode is not None and recipients and all(self.is_trusted(r) for r in recipients):
-            return self.trusted_mode
-        return self.mode
+        """The option for a draft: the strictest option among its recipients, so adding a recipient never loosens it.
+
+        Between two options of the same rank (open in Mail, ask each time) the profile's own option wins."""
+        options = {self.option_of(r) for r in recipients} or {self.mode}
+        return min(options, key=lambda m: (SEND_RANK[m], m != self.mode))
 
     def is_trusted(self, address: str) -> bool:
         """True when ``address`` matches one of the trusted patterns."""
@@ -249,6 +254,11 @@ def _parse_send(raw: object, where: str) -> SendRules:
         if not recips:
             raise PolicyError(f"{where}: mode 'allowlist' needs at least one entry in 'recipients'")
         return SendRules("confirm", recips, "auto")
+    if "recipients" in body and mode == "confirm" and "trusted" not in body:
+        # Settings pages before the four options wrote the recipient list under every mode, and 'confirm' ignored
+        # it: keep reading such files the same way.
+        _parse_patterns(body["recipients"], f"{where}, 'recipients'")
+        return SendRules("confirm")
     if "recipients" in body:
         raise PolicyError(f"{where}: list trusted recipients under 'trusted' (with their own 'mode')")
     if "trusted" not in body:
@@ -451,21 +461,37 @@ def widenings(old: Policy | None, new: Policy) -> list[str]:
     return out
 
 
+def _sample_address(pattern: str) -> str:
+    """An address that matches ``pattern`` and no narrower pattern a person would write."""
+    if pattern == "*":
+        return "someone@unlisted.example.net"
+    if pattern.startswith("*@"):
+        return "someone.else" + pattern[1:]
+    return pattern
+
+
 def _send_wider(old: SendRules, new: SendRules) -> list[str]:
-    """Each way the new send rules leave more to the agent, for any recipient."""
+    """Each way the new send rules leave more to the agent, for any recipient.
+
+    A draft gets the strictest option among its recipients (``SendRules.mode_for``), so the rules are wider exactly
+    when some single address gets a higher-ranked option. Every pattern of either list, and an address on neither,
+    stands for the addresses it covers."""
     out = []
+    what = {"open_in_mail": "opens in Mail", "confirm": "asks you each time", "auto": "is sent without asking"}
     if SEND_RANK[new.mode] > SEND_RANK[old.mode]:
         out.append(f"sending changes from {SEND_LABELS[old.mode]} to {SEND_LABELS[new.mode]}")
-    if new.trusted_mode is not None:
-        raised = []
-        for pattern in new.trusted:
-            # A pattern's option before: the trusted option if the old list had this pattern, else the old default.
-            was = old.trusted_mode if (old.trusted_mode is not None and pattern in old.trusted) else old.mode
-            if SEND_RANK[new.trusted_mode] > SEND_RANK[was]:
-                raised.append(pattern)
-        if raised:
-            what = {"open_in_mail": "opens in Mail", "confirm": "asks you each time", "auto": "is sent without asking"}
-            out.append(f"mail to {', '.join(raised)} {what[new.trusted_mode]}")
+    raised: dict[str, list[str]] = {}
+    for pattern in dict.fromkeys((*old.trusted, *new.trusted)):
+        address = _sample_address(pattern)
+        before, after = old.option_of(address), new.option_of(address)
+        if SEND_RANK[after] > SEND_RANK[before] and not (after == new.mode and SEND_RANK[new.mode] > SEND_RANK[old.mode]
+                                                         and before == old.mode):
+            raised.setdefault(after, []).append(pattern)
+    for option, patterns in raised.items():
+        out.append(f"mail to {', '.join(patterns)} {what[option]}")
+    other = "someone@unlisted.example.net"
+    if not out and SEND_RANK[new.option_of(other)] > SEND_RANK[old.option_of(other)]:
+        out.append(f"mail to recipients outside your trusted list {what[new.option_of(other)]}")
     return out
 
 

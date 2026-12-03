@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .backend import Attachment, Query, Summary
+from .backend import Attachment, MailError, Message, Query, Summary
 from .sanitize import tidy
 
 MAIL_ROOT = Path.home() / "Library" / "Mail"
@@ -260,3 +260,18 @@ def build_filters(query: Query) -> tuple[list[str], list]:
 
 def attachments_from_names(names: list[str]) -> tuple[Attachment, ...]:
     return tuple(Attachment(n, "", 0) for n in names)
+
+
+def message_from_script(summary: Summary, result: dict, max_chars: int, to: tuple[str, ...] = (),
+                        cc: tuple[str, ...] = ()) -> Message:
+    """A message from message.js's answer: text, To, Cc, Bcc and attachment names. A field missing from the answer
+    raises, because a send that silently dropped Bcc recipients or attachments would not be the draft the person
+    wrote."""
+    from .sanitize import cap
+
+    missing = [k for k in ("content", "to", "cc", "bcc", "attachments") if not isinstance(result.get(k), (str, list))]
+    if missing:
+        raise MailError(f"Mail's answer for the message lacks {', '.join(missing)}")
+    text = cap(tidy(result["content"]), max_chars)
+    return Message(summary, to or tuple(result["to"]), cc or tuple(result["cc"]), text,
+                   attachments_from_names([str(n) for n in result["attachments"]]), tuple(result["bcc"]))

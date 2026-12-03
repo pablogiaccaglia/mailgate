@@ -1,4 +1,4 @@
-// Reads one message: plain-text content and recipients.
+// Reads one message: plain-text content, recipients (To, Cc and Bcc) and attachment names.
 // argv: account name, mailbox path, message id (the row id in Mail's index).
 function run(argv) {
   const Mail = Application("Mail");
@@ -6,5 +6,7 @@ function run(argv) {
   const m = mailbox.messages.byId(parseInt(argv[2], 10));
   const to = m.toRecipients.address();
   const cc = m.ccRecipients.address();
-  return JSON.stringify({content: m.content(), to: to, cc: cc});
+  const bcc = m.bccRecipients.address();
+  const attachments = m.mailAttachments.name();
+  return JSON.stringify({content: m.content(), to: to, cc: cc, bcc: bcc, attachments: attachments});
 }

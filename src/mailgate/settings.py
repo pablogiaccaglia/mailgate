@@ -198,11 +198,20 @@ class SettingsApp:
                 return {"saved": False,
                         "message": "Not saved: the change gives agents more access and was not confirmed."}
         write_policy(data, self.policy_path)
-        restart = any("may now" in w or "sending changes" in w for w in wider)
         message = "Saved."
-        if restart:
-            message += " Restart your agent app so it picks up the new tools."
+        if _tool_lists(old) != _tool_lists(new):
+            message += " Restart your agent app so its list of tools matches the new choices."
         return {"saved": True, "message": message, "widened": wider}
+
+
+def _tool_lists(policy) -> dict | None:
+    """What an agent app learns when it starts the server, per profile: the capabilities that register tools, and
+    whether mail_send carries Claude Code's forced prompt (every sending option asks). A change here needs a
+    restart, because the app keeps the tool list it received at start."""
+    if policy is None:
+        return None
+    return {name: (p.granted(), {m for m in p.send.modes() if m != "off"} == {"confirm"})
+            for name, p in policy.profiles.items()}
 
 
 def make_handler(app: SettingsApp, token: str, port_box: list[int]):

@@ -244,7 +244,8 @@ def build_server(runtime: Runtime) -> MCPServer:
 
     @tool("mail_mailboxes", "read", "List the mailboxes you may see in one account, with message counts.")
     def mail_mailboxes(account: str) -> list[dict]:
-        return [{"mailbox": mb.path, "total": total, "unread": unread, "you_may": sorted(caps)}
+        totals = runtime.backend().read_path == "index"  # the scripting path does not count whole mailboxes
+        return [{"mailbox": mb.path, "total": total if totals else None, "unread": unread, "you_may": sorted(caps)}
                 for mb, caps, total, unread in runtime.gate().mailbox_counts(account)]
 
     @tool(

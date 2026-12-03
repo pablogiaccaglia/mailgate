@@ -149,6 +149,11 @@ class Gate:
         totals would count messages that also sit in a hidden mailbox."""
         visible = self.mailboxes(account)
         everything = self._cached(f"mailboxes:{account}", lambda: self.backend.mailboxes(account))
+        if not getattr(self.backend, "knows_labels", True):
+            # Scripting path: a message sits in one mailbox (Gmail qualifies only when its hidden mailboxes carry
+            # no other label), so Mail's unread counts are exact; totals are unknown, and counting through the
+            # scope would scan every mailbox twice at minutes per page on a large one.
+            return [(mb, caps, mb.total, mb.unread) for mb, caps in visible]
         if len(visible) == len(everything):
             # Nothing of the account is hidden, so Mail's own totals are exact (and counting 90,000 labelled
             # messages through the scope takes seconds).
