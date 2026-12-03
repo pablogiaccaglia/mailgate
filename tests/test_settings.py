@@ -155,12 +155,19 @@ def test_send_options_round_trip(app):
     assert send == {"mode": "confirm", "trusted": ["*@example.com"], "trusted_mode": "auto"}
 
 
-def test_state_lists_programs_for_fast_reads(app):
+def test_state_lists_programs_for_fast_reads(app, monkeypatch):
+    monkeypatch.setattr(settings, "desktop_interpreter", lambda **kw: "/opt/example/bin/python3.12")
     fast = app.state()["fast_reads"]
     desktop, terminal = fast["programs"]
-    assert desktop["for"] == "Claude desktop app" and desktop["path"].endswith(desktop["name"])
+    assert desktop == {"for": "Claude desktop app", "name": "python3.12", "path": "/opt/example/bin/python3.12"}
     assert terminal["path"] is None and "terminal" in terminal["name"]
     assert "last_server" not in fast
+
+
+def test_state_says_to_install_for_the_desktop_app_first(app, monkeypatch):
+    monkeypatch.setattr(settings, "desktop_interpreter", lambda **kw: None)
+    desktop = app.state()["fast_reads"]["programs"][0]
+    assert desktop["path"] is None and "install mailgate for the app first" in desktop["name"]
 
 
 def test_last_server_read_path_is_reported(app):
