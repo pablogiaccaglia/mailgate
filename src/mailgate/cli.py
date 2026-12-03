@@ -292,9 +292,10 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
         from .index import IndexReader
 
         IndexReader()
-        rows.append(("ok", "Full Disk Access", "Mail's index is readable from this program"))
-    except Exception as exc:  # noqa: BLE001
-        rows.append(("fail", "Full Disk Access", f"{exc}"))
+        rows.append(("ok", "fast reads", "Mail's index is readable from this program, so agents run from it read fast"))
+    except Exception:  # noqa: BLE001 - the scripting path needs no index
+        rows.append(("warn", "fast reads", "agents run from this program read through Mail's scripting, which is"
+                     " slower; 'mailgate settings' shows how to turn on fast reads (Full Disk Access)"))
     controllers = _tcc_mail_controllers()
     if controllers is None:
         rows.append(("warn", "Mail automation", "cannot read macOS's privacy records (needs Full Disk Access)"))
@@ -388,8 +389,9 @@ def cmd_install(args) -> int:
             return 0
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2) + "\n")
-        print("Restart the Claude app to load it. The Claude app needs Full Disk Access (System Settings, Privacy &"
-              " Security) to read Mail's index; every extension inside the app then shares that access.")
+        print("Restart the Claude app to load it. The first time an agent uses mailgate, macOS asks whether"
+              f" {Path(os.path.realpath(sys.executable)).name} may control Mail: answer Allow. For faster reads, see"
+              " 'mailgate settings'.")
         return 0
     return 1
 

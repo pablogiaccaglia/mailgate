@@ -229,3 +229,13 @@ def test_a_policy_that_turns_unreadable_leaves_nothing_in_force(tmp_path, mail, 
     with pytest.raises(ToolError, match="not usable"):
         call(mcp, "mail_search", {"account": "Work"})
     assert "UTF-8" in runtime.error
+
+
+def test_policy_report_names_the_read_path_and_records_it(tmp_path, mail, state):
+    mcp, _, _ = start(tmp_path, mail)
+    report = call(mcp, "mail_policy")
+    assert report["read_path"] == "index" and "body text" in report["search_covers"]
+    assert json.loads((state / "read_path.json").read_text())["read_path"] == "index"
+    mail.read_path = "scripts"
+    mcp, _, _ = start(tmp_path, mail)
+    assert "newest 200" in call(mcp, "mail_policy")["search_covers"]

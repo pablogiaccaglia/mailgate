@@ -45,7 +45,7 @@ echo "Step 3 of 3: check."
 mailgate doctor || true
 cat <<'MSG'
 
-If doctor reports that Mail's index cannot be read, give Full Disk Access to the app that runs your agent
-(System Settings > Privacy & Security > Full Disk Access): your terminal for Claude Code and Codex, or the Claude
-app. The first time an agent uses mailgate, macOS asks whether that app may control Mail: answer Allow.
+The first time an agent uses mailgate, macOS asks whether the program that runs it may control Mail: answer
+Allow. That is the only permission mailgate needs. Reads are faster when that program also has Full Disk
+Access; the settings page ('mailgate Settings') shows which program to switch on, if you want it.
 MSG

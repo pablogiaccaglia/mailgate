@@ -89,6 +89,7 @@ class Runtime:
                 self._backend = self._backend_factory()
             except IndexUnavailable as exc:
                 raise MailError(f"{exc}. Run 'mailgate doctor' for what to change.") from None
+            _record_read_path(getattr(self._backend, "read_path", "unknown"))
         return self._backend
 
     def gate(self) -> Gate:
@@ -231,6 +232,8 @@ def build_server(runtime: Runtime) -> MCPServer:
                              if profile.send.trusted_mode is not None else None),
             "problems": ["an account named in the policy is not available in Mail"] if gate.account_problems() else [],
             "limits": dict(runtime.policy.limits),
+            "read_path": runtime.backend().read_path,
+            "search_covers": SEARCH_COVERS[runtime.backend().read_path],
         }
 
     @tool("mail_accounts", "read", "List the mail accounts you may use, with what you may do in each.")
@@ -378,6 +381,26 @@ def build_server(runtime: Runtime) -> MCPServer:
         return [summary_dict(v) for v in Actions(runtime.gate()).drafts(account, page)]
 
     return mcp
+
+
+SEARCH_COVERS = {
+    "index": "every visible message, including body text",
+    "scripts": "the newest 200 messages of each mailbox searched (the inbox of each account unless a mailbox is"
+               " named), by subject and sender only; the mailbox owner can turn on fast reads for full search",
+}
+
+
+def _record_read_path(read_path: str) -> None:
+    """Note which read path this server uses and which program runs it, for the settings page's Speed section."""
+    import sys
+
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        record = {"time_utc": datetime.now().astimezone().isoformat(timespec="seconds"), "read_path": read_path,
+                  "executable": os.path.realpath(sys.executable)}
+        (STATE_DIR / "read_path.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    except OSError:
+        pass  # a missing note costs the settings page one line, never a tool call
 
 
 def _default_backend() -> Backend:
