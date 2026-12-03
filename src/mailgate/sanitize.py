@@ -223,13 +223,15 @@ def parse_rfc822(raw: bytes) -> Parsed:
 
 
 def _attachment_parts(msg: EmailMessage) -> list[EmailMessage]:
-    """The message's attachments: what the standard library calls attachments, plus every part at any depth marked
-    ``Content-Disposition: attachment``. Mail nests attachments inside ``multipart/alternative`` when it sends rich
-    text, and the standard library looks for attachments only outside the body alternatives."""
+    """The message's attachments: what the standard library calls attachments, plus every part at any depth that
+    carries a file name or is marked ``Content-Disposition: attachment``. Mail nests files inside
+    ``multipart/alternative`` and ``multipart/related`` and marks images and PDFs ``inline``, where the standard
+    library does not look. A send must see every one of them, or it would drop them instead of refusing."""
     parts = list(msg.iter_attachments())
     for part in msg.walk():
-        if not part.is_multipart() and part.get_content_disposition() == "attachment" and not any(
-                part is p for p in parts):
+        if part.is_multipart() or any(part is p for p in parts):
+            continue
+        if part.get_content_disposition() == "attachment" or part.get_filename():
             parts.append(part)
     return parts
 

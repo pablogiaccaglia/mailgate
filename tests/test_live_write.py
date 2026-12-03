@@ -95,8 +95,14 @@ def test_mark_and_put_back(ctx):
 def test_move_reports_what_the_index_shows(ctx):
     gate, actions, account = ctx
     seen = own_message(ctx)
-    target = f"{TEST_BOX}/moved"  # one target for every run, so runs do not leave a new mailbox behind each time
-    actions.create_mailbox(account, "moved", parent=TEST_BOX)
+    # One target for every run, so IMAP runs leave no new mailbox behind. A Gmail message keeps every label it was
+    # given and scripts cannot remove one, so when the message already carries the target the check would prove
+    # nothing: it then uses a new target, and that label stays until the person removes it in Mail.
+    target = f"{TEST_BOX}/moved"
+    if target in seen.summary.mailboxes:
+        target = f"{TEST_BOX}/moved-{time.strftime('%H%M%S')}"
+    actions.create_mailbox(account, target.split("/", 1)[1], parent=TEST_BOX)
+    assert target not in seen.summary.mailboxes
     out = timed("move", lambda: actions.move([seen.handle], target, from_mailbox=TEST_BOX))
     print(out[0]["outcome"], out[0]["mailboxes"])
     if "cannot see labels" in out[0]["outcome"]:

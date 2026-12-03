@@ -137,6 +137,8 @@ def cmd_setup(args) -> int:
     write_policy(data, path)
     print(f"\nPolicy written to {path}.")
     print_policy(load_policy(path))
+    print("\nNext: 'mailgate access' names the program that needs Full Disk Access and opens that pane, and"
+          " 'mailgate install claude-code' (or codex, claude-desktop) registers mailgate in an agent app.")
     return 0
 
 

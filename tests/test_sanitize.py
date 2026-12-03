@@ -137,3 +137,48 @@ def test_attachments_nested_in_alternative_parts_are_found():
     assert [(a.name, a.size) for a in parsed.attachments] == [("notes.txt", 6)]
     assert attachment_payload(NESTED, "notes.txt") == b"hello\n"
     assert "Body text." in parsed.text
+
+
+INLINE = b"""From: a@example.com
+To: a@example.com
+Subject: inline
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="outer"
+
+--outer
+Content-Type: text/plain; charset=utf-8
+
+Body text.
+--outer
+Content-Type: multipart/related; boundary="rel"
+
+--rel
+Content-Type: text/html; charset=utf-8
+
+<p>Body text.</p><img src="cid:a">
+--rel
+Content-Type: application/pdf; name=doc.pdf
+Content-Disposition: inline; filename=doc.pdf
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjEK
+--rel
+Content-Type: image/png; name=image.png
+Content-Disposition: inline; filename=image.png
+Content-ID: <a>
+Content-Transfer-Encoding: base64
+
+iVBORw0K
+--rel--
+--outer--
+"""
+
+
+def test_inline_files_inside_related_parts_count_as_attachments():
+    # Mail marks images and PDFs inline inside multipart/related; a send must still see them
+    from mailgate.sanitize import attachment_payload, parse_rfc822
+
+    parsed = parse_rfc822(INLINE)
+    assert [a.name for a in parsed.attachments] == ["doc.pdf", "image.png"]
+    assert attachment_payload(INLINE, "doc.pdf") == b"%PDF-1.1\n"
+    assert parsed.text == "Body text."
