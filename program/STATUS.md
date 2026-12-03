@@ -155,11 +155,11 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|
 | Steps 3.4, 5.3, 0.4, 4.4 | One sitting at the Mac: send rerun on both test accounts, settings page, Claude desktop app | done 3 Dec |
 | Step 10.6 | A second sitting for the new send options and the desktop app without Full Disk Access | done 3 Dec |
-| Housekeeping | Switch Full Disk Access for Homebrew's `python3.12` back on (it was switched off for the desktop check of step 10.6, and the desktop app reads through slow scripts without it); mailgate stays registered in the Claude desktop app from the development folder (read-only profile) | waiting |
+| Housekeeping | Full Disk Access for Homebrew's `python3.12` is on again (3 Dec; the desktop app reads Mail's index); mailgate stays registered in the Claude desktop app from the development folder (read-only profile) | waiting |
 | Step 7.4 | Access to the first user's Mac for the install | waiting |
 | Step 8.1 | Click the macOS consent prompt for the signed helper; decide on the paid Apple Developer Program (99 USD per year) for distribution | later |
 | Step 9.1 | A ChatGPT account on the plan the first user has | later |
-| Housekeeping | In Mail, delete the old test mailboxes `mailgate-test/moved-<time>`, keeping `mailgate-test/moved` and `mailgate-test/sub`, which the live checks reuse. The Aruba test account has nine, all empty. The Gmail test account has ten labels, and each live write run on Gmail adds one, because a Gmail message keeps every label and scripts cannot remove one. Mail's scripting refuses to delete a mailbox, so this is done by hand. Each live write run also leaves its draft and reply draft in Drafts. Test drafts and the step 0.3 spike messages were moved to Trash on 3 Dec. Decide on the plaintext GitLab token in the Codex config | waiting |
+| Housekeeping | Each live write run on Gmail adds one label `mailgate-test/moved-<time>` (a Gmail message keeps every label and scripts cannot remove one) and leaves its draft and reply draft in Drafts; remove them now and then. Mail's scripting refuses to delete a mailbox, but its Mailbox menu can be driven through System Events, which is how the 19 old test mailboxes were deleted on 3 Dec, after test drafts and the step 0.3 spike messages went to Trash. Decide on the plaintext GitLab token in the Codex config | waiting |
 
 ## Design
 
