@@ -35,7 +35,7 @@ A full audit of the work followed the release (`program/AUDIT-2026-12-03b.md`). 
 | First user's client | The Claude desktop app, so the desktop extension and a settings screen opened by double-click are on the critical path. | Pablo, 2 Dec |
 | Composing | Drafts and sends go through Mail's scripting with a visible compose window (about a second on screen); no account passwords are handled by mailgate. | Pablo, 2 Dec |
 | Release | Held until phase 10 was done, then released: repository public and v0.1.0 tagged on 3 Dec. The install for the first user comes later, from the public release. | Pablo, 3 Dec |
-| Desktop route | The Claude desktop app is served by `mailgate install claude-desktop` (run by `install.sh` when the app is present), which writes the app's own server configuration; a `.mcpb` extension is optional polish, to be built against the current format specification after the release. | default, 2 Dec |
+| Desktop route | The Claude desktop app is served by `mailgate install claude-desktop` (run by `install.sh` when the app is present), which writes the app's own server configuration; a `.mcpb` extension is built against the current format specification before the first user's install. | default, 2 Dec; Pablo, 3 Dec |
 | Codex registration | mailgate registered in Pablo's Codex with the read-only profile (a backup of the config is kept in `~/.local/state/mailgate/backups`); a `codex exec` run saw the seven read tools and no send tool. | Pablo, 2 Dec |
 | Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
 | Access to Mail | Full Disk Access is a setup step again: the installer runs `mailgate access` (names the program macOS checks and opens the pane) and `mailgate doctor` reports a missing grant, for the terminal and for any agent app whose server read through scripts. Mail scripting is only the fallback, usable on small accounts; it took 2-3 minutes per page on the 86,525-message inbox. This replaces the 3 Dec morning choice of scripting first. | Pablo, 3 Dec (after the large-inbox measurement) |
@@ -98,7 +98,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 4.1 | `mailgate setup` and `mailgate policy show` | done | `cli.py`: setup asks per account for a preset (or takes `--account NAME=PRESET --yes`), pins Mail's account identifier, writes the policy atomically with mode 600 after validating it; `policy show` prints a table, `policy check` validates |
 | 4.2 | `mailgate doctor` | done | Run on the development Mac: policy, Mail scripting, Full Disk Access, which apps may control Mail (terminals flagged), the old apple-mail plugin in Claude Code and Codex, and registration in each client |
 | 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | done | Installers for Claude Code, Codex and the Claude desktop app; plugin and marketplace manifests. Codex: registered with the read-only profile on the development Mac; a `codex exec` run listed the seven read tools, reported the policy correctly and found no tool able to send |
-| 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | moved | `mailgate install claude-desktop` checked on 3 Dec: the app started mailgate, listed its tools and sent through the dialog. The `.mcpb` extension comes after the release |
+| 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | todo | `mailgate install claude-desktop` checked on 3 Dec: the app started mailgate, listed its tools and sent through the dialog. Pablo decided on 3 Dec that the `.mcpb` extension is built against the current format specification and checked in the desktop app before the first user's install (step 7.4) |
 | 4.5 | One-command installer for a Mac with nothing installed | done | `install.sh` (uv if missing, `uv tool install`, setup, install for the clients found, doctor, privacy-setting instructions). Checked: `uv tool install` into a temporary folder gives working `mailgate` and `mailgate-mcp`, and the wheel holds all 11 Mail scripts. The `curl … | bash` route works only once the repository is public |
 
 ### Phase 5: settings screen
@@ -159,7 +159,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | Step 7.4 | Access to the first user's Mac for the install | waiting |
 | Step 8.1 | Click the macOS consent prompt for the signed helper; decide on the paid Apple Developer Program (99 USD per year) for distribution | later |
 | Step 9.1 | A ChatGPT account on the plan the first user has | later |
-| Housekeeping | Remove the test labels, mailboxes and drafts from the test accounts in Mail (Mail's scripting cannot remove a Gmail label); decide on the plaintext GitLab token in the Codex config | waiting |
+| Housekeeping | In Mail, delete the empty test mailboxes `mailgate-test/moved-<time>` (nine in each test account; keep `mailgate-test/moved`, which the live checks reuse): Mail's scripting refuses to delete a mailbox. Test drafts and the step 0.3 spike messages were moved to Trash on 3 Dec. Decide on the plaintext GitLab token in the Codex config | waiting |
 
 ## Design
 
