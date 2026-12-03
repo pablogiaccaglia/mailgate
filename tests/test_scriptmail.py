@@ -384,3 +384,12 @@ def test_default_backend_falls_back_when_index_unavailable(monkeypatch):
 
 def test_module_constants():
     assert scriptmail.ScriptMail.SCAN_LIMIT == 200 and scriptmail.ScriptMail.PAGE_SIZE == 50
+
+
+def test_gids_fit_in_a_handle():
+    from mailgate.gate import parse_handle
+
+    for i in range(2000):
+        gid = gid_for(f"<msg-{i}@example.com>", "Work", i)
+        assert 0 < gid < 10**15
+        assert parse_handle(f"m1-{i + 1}-{gid}") == (i + 1, gid)

@@ -13,6 +13,7 @@ import pytest
 from mailgate.applemail import AppleMail
 from mailgate.gate import Gate, Refused, make_handle
 from mailgate.policy import parse_policy
+from mailgate.scriptmail import default_backend
 
 pytestmark = pytest.mark.live
 
@@ -23,7 +24,7 @@ def setup():
     if len(names) != 2:
         pytest.skip("set MAILGATE_LIVE_ACCOUNTS to two Mail account names")
     first, second = names
-    backend = AppleMail()
+    backend = default_backend()  # the scripting path with MAILGATE_READ_PATH=scripts
     ids = {a.name: a.uuid for a in backend.accounts()}
     policy = parse_policy({
         "version": 1,

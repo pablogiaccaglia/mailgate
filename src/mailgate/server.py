@@ -404,9 +404,11 @@ def _record_read_path(read_path: str) -> None:
 
 
 def _default_backend() -> Backend:
-    from .applemail import AppleMail
+    # Mail's index when this process can open it (Full Disk Access), Mail's scripting otherwise;
+    # MAILGATE_READ_PATH=scripts forces scripting.
+    from .scriptmail import default_backend
 
-    return AppleMail()
+    return default_backend()
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -3,8 +3,10 @@
 mailgate lets AI agents use Apple Mail on a Mac within limits that the mailbox owner sets. For each account, the
 owner chooses what agents may do (read, mark, organise, write drafts, send, move to Trash) and which mailboxes they
 can see. The agent sees nothing beyond those limits: a tool the policy does not allow is not offered, and messages
-outside the visible accounts and mailboxes are never returned. The owner can also require a confirmation dialog
-before an email is sent or moved to Trash, and only the owner can answer it, because the agent cannot click it.
+outside the visible accounts and mailboxes are never returned. The owner also decides how sending works: agents
+write drafts only, or a send opens the email in Mail for the owner to send, or it waits for the owner's click in a
+confirmation dialog, or it goes out without asking. Trusted recipients can get an option of their own. Moving mail to
+Trash always asks, and only the owner can answer, because the agent cannot click the dialog.
 
 mailgate is an MCP server, which means agent apps call its tools over MCP, the protocol they use for tools. It works
 with Claude Code, Codex and the Claude desktop app. It reaches every account that Apple Mail holds, including IMAP
@@ -31,7 +33,7 @@ limits hold depends on whether the agent also has a shell on the same Mac.
 
 | Agent app | What the policy guarantees |
 |---|---|
-| Claude desktop app | Every limit holds as long as the agent has neither a shell nor a tool that controls the screen: mailgate is then its only way to Mail. A computer-use tool can click in Mail directly, including on mailgate's own confirmation dialogs, so leave Mail out of what such a tool may control. The Claude app needs Full Disk Access to read Mail's index, and every other extension inside the Claude app shares that access. |
+| Claude desktop app | Every limit holds as long as the agent has neither a shell nor a tool that controls the screen: mailgate is then its only way to Mail. A computer-use tool can click in Mail directly, including on mailgate's own confirmation dialogs, so leave Mail out of what such a tool may control. macOS gives the permission to control Mail (and Full Disk Access, if you turn on fast reads) to the Python interpreter that runs mailgate, so any other program run by that interpreter shares it. |
 | Claude Code, Codex | Forbidden tools are absent and the scope is enforced inside mailgate, which stops mistakes. An agent determined to go around mailgate can still use its shell: run its own scripts against Mail, read the mail files, or edit the policy file, because the terminal holds the same macOS permissions. `mailgate doctor` says which apps hold them. |
 | ChatGPT | Not supported: ChatGPT reaches only servers on the internet, not one on the Mac. |
 
@@ -40,10 +42,11 @@ Three more measures apply to every agent:
 - **Mail text is marked as untrusted.** Every field that carries text written by a sender has a name ending in
   `_untrusted`, and the tool descriptions tell the agent to treat that text as data. Bodies come back as plain text,
   with scripts, remote images, link targets and text hidden by styling removed.
-- **Sending and Trash ask the owner.** Depending on the policy, a native dialog shows the sender, every recipient
-  and the start of the text before an email goes out, and lists the messages before they go to Trash. Only a click
-  counts; Cancel or two minutes without an answer refuse. The two tools also carry the marker with which Claude Code
-  asks the person before every call.
+- **Sending and Trash involve the owner.** Unless the policy sends without asking, an email goes out only after the
+  owner presses Send, in Mail or in a native dialog that shows the sender, every recipient and the start of the text.
+  Trash always lists the messages in a dialog first. Only a click counts; Cancel or two minutes without an answer
+  refuse. In Claude Code, `mail_trash`, and `mail_send` when every send asks, also carry the marker with which Claude
+  Code asks the person before every call.
 - **Everything is logged.** Every call adds a line to `~/.local/state/mailgate/audit.jsonl` with the tool, the
   decision, the reason and the message handles. The line never holds a subject, an address or a body, and
   `mailgate log` shows the recent lines.
@@ -56,15 +59,16 @@ Someone comfortable with a terminal runs the installer once, as described in
 1. **Choose what agents may do.** For each Mail account, the installer asks you to pick one of five choices: not
    visible, read only, read and write drafts, assistant (read, mark, organise, draft and save attachments), or full
    (everything in assistant, plus sending and moving to Trash, each after your confirmation).
-2. **Give the agent app Full Disk Access.** In System Settings, open Privacy & Security, then Full Disk Access, and
-   turn on the Claude app (or your terminal). mailgate needs this because it reads Mail's own index of messages,
-   which macOS protects.
-3. **Allow Mail control once.** The first time an agent uses mailgate, macOS asks whether the app may control Mail.
-   Click Allow.
-4. **Change the choices later** by double-clicking **mailgate Settings** in the Applications folder of your home
-   folder. A page opens in the browser showing each account with its mailboxes as checkboxes, the sending rules and
-   the recent agent activity. A change that gives agents more access asks you to confirm it before it is saved.
-   Restart the agent app afterwards so that it sees the new tools.
+2. **Allow Mail control once.** The first time an agent uses mailgate, macOS asks whether the program that runs it
+   may control Mail. Click Allow. This is the only permission mailgate needs.
+3. **Change the choices later** by double-clicking **mailgate Settings** in the Applications folder of your home
+   folder. A page opens in the browser showing each account with its mailboxes as checkboxes, the sending options,
+   the recent agent activity and the optional speed-up described in step 4. A change that gives agents more access
+   asks you to confirm it before it is saved. Restart the agent app afterwards so that it sees the new tools.
+4. **Turn on fast reads, if you want them.** Without further permissions mailgate reads through Mail's scripting,
+   which takes seconds per page of messages and searches only recent mail. With Full Disk Access it reads Mail's own
+   index instead, in a fraction of a second and across all mail. The settings page names the program to switch on
+   and opens the right pane of System Settings.
 
 ## Getting started from a terminal
 
@@ -113,7 +117,7 @@ key or a value that mailgate does not know, mailgate refuses the whole file. The
           "overrides": {"Clients/Legal": ["read"]}
         }
       },
-      "send": {"mode": "allowlist", "recipients": ["*@example.com"]}
+      "send": {"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "auto"}}
     }
   },
   "save_folder": "~/Downloads/mailgate",
@@ -151,17 +155,24 @@ Gmail stores each message once and shows folders as labels, so mailgate works ou
 belongs to in a fixed order. A message belongs to its INBOX and user labels. If it has neither, it belongs to
 Gmail's own labels (Important, Starred, Sent, Spam, Trash, Drafts). If it has no label at all, it belongs to All
 Mail. As a result, Gmail's Important label does not hide inbox mail, and hiding a user label hides every message that
-carries it.
+carries it. Mail's scripting cannot see labels, so without fast reads a Gmail account is available only when its
+rule hides nothing but Spam and Trash (the default) and gives no mailbox capabilities of its own; with any other
+rule, the account stays out until fast reads are on, and `mail_policy` and `mailgate doctor` say so.
 
 **Sending.** The `send` mode sets how agents send mail on accounts whose capabilities include `send`:
 
 | Mode | Behaviour |
 |---|---|
-| `draft_only` (default) | There is no send tool; agents write drafts and the owner sends them from Mail. |
+| `off` (default) | There is no send tool; agents write drafts and the owner sends them from Mail. |
+| `open_in_mail` | `mail_send` opens the draft in a Mail window; the owner reads it, can change it, and presses Send. |
 | `confirm` | Every send shows the confirmation dialog. |
-| `allowlist` | A draft whose recipients all match `recipients` (an address, or `*@domain`) is sent without asking; any other draft shows the dialog. |
+| `auto` | The draft is sent at once, without asking. An agent misled by an email could then send anything it can read to anyone, so `mailgate doctor` and the settings page point this out. |
 
-`sends_per_hour` caps sends in every mode.
+`trusted` gives recipients that match its patterns (an address, `*@domain`, or `*` for anyone) an option of their
+own: a draft whose recipients all match gets the trusted `mode`, and any other draft gets the profile's. The example
+above sends to colleagues without asking and asks for anyone else. Policies written with the older modes keep
+working: `draft_only` means `off`, and `allowlist` with `recipients` means `confirm` with those recipients trusted
+under `auto`. `sends_per_hour` caps sends and opened windows under every option.
 
 ## Tools
 
@@ -179,18 +190,20 @@ tool selects a message by its subject.
 | `mail_mark` | `flag` | Marks messages read or unread, flagged or not |
 | `mail_move`, `mail_create_mailbox` | `organize` | Move messages, create a mailbox |
 | `mail_draft`, `mail_draft_reply`, `mail_draft_forward`, `mail_drafts` | `draft` | Write and list drafts; nothing is sent |
-| `mail_send` | `send` | Sends a draft under the send rules |
+| `mail_send` | `send` | Sends a draft, opens it in Mail or asks first, as the send options say |
 | `mail_trash` | `trash` | Moves messages to Trash after the owner confirms |
 
 ## How it works
 
-mailgate reads Mail's own index of messages for lists and searches, opening
-`~/Library/Mail/V10/MailData/Envelope Index` read-only, and it reads Mail's message files for bodies. On the
-development Mac, listing the newest 50 messages of an 86,525-message inbox took 0.05 s through the index and 42 s
-through Mail's scripting. Every change goes through a fixed script that ships with mailgate and receives its values
-as arguments, so no text from an agent or an email can become code. After each change, mailgate reads the index
-again and reports what actually happened. A journal records the state before each change, so marks and moves can be
-put back.
+mailgate reads Mail in one of two ways. With only the permission to control Mail, it asks Mail's scripting for one
+page of messages at a time, newest first: about a second per page field on a mailbox of a few thousand messages, and
+up to 40 s on one of 86,525. A search there covers the newest 200 messages of each mailbox it looks at, by subject
+and sender. When the program running mailgate also has Full Disk Access, mailgate reads Mail's own index of messages
+instead (`~/Library/Mail/V10/MailData/Envelope Index`, opened read-only) and Mail's message files for bodies: the
+same page takes 0.05 s, and a search covers all mail, body text included. mailgate picks the index when it can open
+it. Every change goes through a fixed script that ships with mailgate and receives its values as arguments, so no
+text from an agent or an email can become code. A journal records the state before each change, so marks and moves
+can be put back.
 
 The server checks the policy on every call. A narrower policy takes effect at the next call. A wider one needs the
 agent app to restart, because the app keeps the tool list it received when it started.
@@ -206,7 +219,9 @@ agent app to restart, because the app keeps the tool list it received when it st
   draft like that has to be sent from Mail.
 - **Sent text is the text the dialog shows.** mailgate sends the draft's plain text with invisible characters
   removed, so joined emoji and the zero-width joiners some scripts need lose those characters.
-- **Full Disk Access is required** for the app that runs mailgate, and it is a broad permission.
+- **Without fast reads, search is narrow and slow.** It covers the newest 200 messages of each mailbox searched, not
+  body text, and a Gmail account works only with the default rule (see [The policy](#the-policy)). Fast reads need
+  Full Disk Access for the program that runs mailgate, which is a broad permission.
 - **Mail's index is undocumented.** At start, mailgate checks that every column it uses exists, and it stops with a
   clear message if a macOS update has changed them.
 
@@ -224,7 +239,7 @@ the account and mailbox its environment variables name:
 
 | Marker | Needs | Does |
 |---|---|---|
-| `live` | `MAILGATE_LIVE_ACCOUNTS=a,b` | Reads with two accounts exposed and checks that every other account stays invisible |
+| `live` | `MAILGATE_LIVE_ACCOUNTS=a,b` | Reads with two accounts exposed and checks that every other account stays invisible; add `MAILGATE_READ_PATH=scripts` to check the scripting path where the index is readable |
 | `live_write` | `MAILGATE_TEST_ACCOUNT`, and `MAILGATE_TEST_DRAFTS=Drafts` for an account with real mail | Creates mailboxes, marks, moves and drafts only inside that account's `mailgate-test` mailbox |
 | `live_send` | `MAILGATE_TEST_ACCOUNT`, a person at the Mac | Sends one email to the account's own address and moves one draft to Trash, through the dialogs |
 

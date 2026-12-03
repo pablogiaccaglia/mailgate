@@ -134,11 +134,11 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | # | Step | State | Evidence |
 |---|---|---|---|
-| 10.1 | Design in `docs/design.md` before code: the four send options and trusted recipients (policy format, how older `draft_only` and `allowlist` policies keep working, widening rules, hourly and recipient caps, what happens to `anthropic/requiresUserInteraction` when no dialog is meant); the scripting read path (how each guarantee now resting on the index holds or fails closed without it: Gmail's every-label rule, the draft-copy rule, scoped counts, handles; which queries stay bounded on a large mailbox) | todo | |
-| 10.2 | Send options and trusted recipients, with fixture vectors | todo | |
-| 10.3 | Scripting read backend, chosen when Mail's index is unreadable; the fixture vectors run against both read paths | todo | |
-| 10.4 | Setup, installer and `doctor` without a Full Disk Access step; the optional speed-up opens the right Settings pane and names the program macOS checks | todo | |
-| 10.5 | Cleaner settings page, checked in the browser with Pablo | todo | |
+| 10.1 | Design in `docs/design.md` before code: the four send options and trusted recipients (policy format, how older `draft_only` and `allowlist` policies keep working, widening rules, hourly and recipient caps, what happens to `anthropic/requiresUserInteraction` when no dialog is meant); the scripting read path (how each guarantee now resting on the index holds or fails closed without it: Gmail's every-label rule, the draft-copy rule, scoped counts, handles; which queries stay bounded on a large mailbox) | done | `docs/design.md` sections Reading Mail and Sending (commits 2fb783d, 0df99fa) |
+| 10.2 | Send options and trusted recipients, with fixture vectors | done | policy, actions, settings and CLI; `tests/vectors/send_options.json` (11 cases); live send 3 of 3 on each test account before the change of modes |
+| 10.3 | Scripting read backend, chosen when Mail's index is unreadable; the fixture vectors run against both read paths | in progress | `scriptmail.py` merged; chosen when the index cannot be opened or with `MAILGATE_READ_PATH=scripts`; Gmail accounts whose rule needs labels are left out (186b848); handle-length bug found live and fixed; page of 50 measured at about 10 s on a 4,183-message inbox and 135-196 s on the 86,525-message one |
+| 10.4 | Setup, installer and `doctor` without a Full Disk Access step; the optional speed-up opens the right Settings pane and names the program macOS checks | done | doctor reports fast reads as a warning, not a failure; installers name only the Automation prompt (13401b9); settings page Speed section with the program to switch on and a button for the Full Disk Access pane |
+| 10.5 | Cleaner settings page, checked in the browser with Pablo | done, Pablo to see it | grouped inset cards, light and dark, mailbox tree with group rows for `[Gmail]` (merge d623825); screenshots looked at in light, dark and 760 px |
 | 10.6 | Live checks: reads through scripts on both test accounts; the four send options on both (Pablo clicks); the Claude desktop app with Python's Full Disk Access switched off | todo | Pablo |
 | 10.7 | README and design updated; independent review of the new parts, including a review by Codex | todo | |
 

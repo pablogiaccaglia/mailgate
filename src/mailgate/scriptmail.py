@@ -70,7 +70,8 @@ def normalise_subject(subject: str) -> str:
 
 
 def _digest(text: str) -> int:
-    return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:15], 16) or 1
+    # Handles carry the gid in at most 15 decimal digits (gate.HANDLE), so the hash is folded below 10**15.
+    return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:16], 16) % 10**15 or 1
 
 
 def gid_for(rfc_id: str, account: str, row: int) -> int:
