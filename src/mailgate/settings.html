@@ -131,7 +131,7 @@
       </div>
       <div class="callout" id="auto-warning" role="note" hidden>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5M12 18.2v.1"/></svg>
-        <span>Without asking, an agent misled by an email could send anything it can read to anyone.</span>
+        <span id="auto-warning-text">Without asking, an agent misled by an email could send anything it can read to anyone.</span>
       </div>
       <div id="recipients-box" class="stack">
         <label for="recipients">Trusted recipients, one per line</label>
@@ -356,8 +356,12 @@ function renderSpeed() {
 
 function toggleRecipients() {
   const trusted = document.getElementById("recipients").value.trim() !== "";
-  document.getElementById("auto-warning").hidden = !(document.getElementById("send-mode").value === "auto" ||
-    (trusted && document.getElementById("trusted-mode").value === "auto"));
+  const everyone = document.getElementById("send-mode").value === "auto";
+  const trustedOnly = !everyone && trusted && document.getElementById("trusted-mode").value === "auto";
+  document.getElementById("auto-warning").hidden = !(everyone || trustedOnly);
+  document.getElementById("auto-warning-text").textContent = trustedOnly
+    ? "Without asking, an agent misled by an email could send anything it can read to your trusted recipients."
+    : "Without asking, an agent misled by an email could send anything it can read to anyone.";
 }
 
 function dirty() {

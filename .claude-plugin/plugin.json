@@ -1,6 +1,6 @@
 {
   "name": "mailgate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Apple Mail for agents within limits the mailbox owner sets: read, draft, send, organise, per account and mailbox",
   "author": {"name": "Pablo Giaccaglia"},
   "license": "MIT",

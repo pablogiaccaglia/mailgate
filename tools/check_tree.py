@@ -36,6 +36,30 @@ ALLOW = {"tools/check_tree.py"}
 NAME_ALLOWED_IN = {"LICENSE", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"}
 
 
+
+def png_text(data: bytes) -> str:
+    """The text a PNG file carries (its tEXt, zTXt and iTXt chunks). Pixel data read as text matches the address
+    pattern by chance, and what the pixels show cannot be checked here, so a screenshot must be made from example
+    data."""
+    import struct
+    import zlib
+
+    out, pos = [], 8
+    while pos + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + length]
+        if kind == b"tEXt":
+            out.append(body.decode("latin-1"))
+        elif kind == b"zTXt" and b"\0" in body:
+            try:
+                out.append(zlib.decompress(body.split(b"\0", 1)[1][1:]).decode("latin-1"))
+            except zlib.error:
+                out.append(body.decode("latin-1"))
+        elif kind == b"iTXt":
+            out.append(body.decode("utf-8", "ignore"))
+        pos += 12 + length
+    return "\n".join(out)
+
 def published_files() -> list[Path]:
     out = subprocess.run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
@@ -101,7 +125,13 @@ def main() -> int:
         if rel in ALLOW:
             continue
         try:
-            text = path.read_text(errors="ignore")
+            if path.suffix.lower() == ".png":
+                if not rel.startswith("docs/images/"):
+                    problems.append(f"{rel}: images belong in docs/images/")
+                    continue
+                text = png_text(path.read_bytes())
+            else:
+                text = path.read_text(errors="ignore")
         except OSError:
             continue
         for name, pattern in PATTERNS.items():

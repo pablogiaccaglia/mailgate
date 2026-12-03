@@ -12,7 +12,7 @@ mailgate is an MCP server, which means agent apps call its tools over MCP, the p
 with Claude Code, Codex and the Claude desktop app. It reaches every account that Apple Mail holds, including IMAP
 accounts such as Aruba that have no official connector of their own.
 
-mailgate 0.1.0 is the first release. It is tested on one Mac (macOS 15.6) with Gmail, iCloud and Aruba IMAP accounts.
+mailgate 0.1.1 is the current release. It is tested on one Mac (macOS 15.6) with Gmail, iCloud and Aruba IMAP accounts.
 
 ## Contents
 
@@ -69,6 +69,11 @@ Someone comfortable with a terminal runs the installer once, as described in
    folder. A page opens in the browser showing each account with its mailboxes as checkboxes, the sending options,
    the recent agent activity and the Full Disk Access status. A change that gives agents more access asks you to
    confirm it before it is saved. Restart the agent app afterwards so that it sees the new tools.
+
+The settings page, shown here with example accounts: one account limited to three mailboxes for an assistant, one
+hidden from agents, and a Gmail account with full access, where sending asks each time except for trusted recipients.
+
+![The mailgate settings page with three example accounts](docs/images/settings.png)
 
 ## Getting started from a terminal
 

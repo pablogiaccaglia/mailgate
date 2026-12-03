@@ -12,6 +12,8 @@ account is the test account and who the first users are, live in `program/LOCAL.
   user's home folder. Test fixtures use invented data.
 - Before every push, run `uv run python tools/check_tree.py`. The script reads the Mail account names and addresses on
   this Mac when it runs and refuses any of them. It also refuses any other address, mail files and tokens.
+- Screenshots go in `docs/images/` and show only invented example data, because the tree check can read a PNG's text
+  chunks but not what its pixels show.
 - mailgate writes its logs and audit files outside the repository, in `~/.local/state/mailgate`.
 
 ## Mail safety

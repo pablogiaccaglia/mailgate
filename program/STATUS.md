@@ -8,7 +8,7 @@ so any session resumes from here; the private facts this file leaves out are in 
 
 ## Where things stand (3 Dec 2026)
 
-mailgate 0.1.0 is public: the repository is open and the release is tagged v0.1.0, on Pablo's go of 3 December. Phases 0 to 5, 7 (up to the release) and 10 are done and checked on the real Mail of the development Mac, with changes made only on the two test accounts. Every send option passed live on both test accounts with Pablo clicking, and the Claude desktop app read and sent through mailgate. Full Disk Access is a setup step (`mailgate access`), and Mail scripting is the fallback for a program without it.
+mailgate is public: the repository is open, v0.1.0 was released on Pablo's go of 3 December, and v0.1.1 followed the same day with the fixes from the audit. Phases 0 to 5, 7 (up to the release) and 10 are done and checked on the real Mail of the development Mac, with changes made only on the two test accounts. Every send option passed live on both test accounts with Pablo clicking, and the Claude desktop app read and sent through mailgate. Full Disk Access is a setup step (`mailgate access`), and Mail scripting is the fallback for a program without it.
 
 A full audit of the work followed the release (`program/AUDIT-2026-12-03b.md`). The install for the first user (step 7.4) waits for Pablo, who chose to do it later. Phases 8 (signed helper) and 9 (ChatGPT) are later work.
 
@@ -107,7 +107,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|---|
 | 5.1 | Local page opened by `mailgate settings`: accounts and mailboxes, preset per account and profile, send mode and recipients, recent activity | done | `settings.py`, `settings.html`; 127.0.0.1 at a random port, a key per launch, Host and Origin checked; tests over HTTP |
 | 5.2 | A change that widens access asks for confirmation in a native dialog before it is saved | done | `policy.widenings` (10 tests); a widening save shows the list in a dialog and writes only after Save; narrowing saves at once |
-| 5.3 | Check the screen in the browser, screenshots in the docs | doing | Rendered with headless Chrome against a copy of the real policy: the six accounts, presets, mailbox counts, send mode, folder and activity show correctly. The Chrome extension could not open a 127.0.0.1 address (error page), so clicking through the page and the save dialog in a real browser is still to do, with Pablo. `install.sh` now creates a double-click launcher `~/Applications/mailgate Settings.command`. 3 Dec: Pablo checked the page; content right, look poor (step 10.5) |
+| 5.3 | Check the screen in the browser, screenshots in the docs | done | Rendered with headless Chrome against a copy of the real policy: the six accounts, presets, mailbox counts, send mode, folder and activity show correctly. The Chrome extension could not open a 127.0.0.1 address (error page), so clicking through the page and the save dialog in a real browser is still to do, with Pablo. `install.sh` now creates a double-click launcher `~/Applications/mailgate Settings.command`. 3 Dec: Pablo checked the page; content right, look poor (step 10.5). 3 Dec, after the release: a screenshot made from example accounts is in the README (`docs/images/settings.png`) |
 
 ### Phase 6: fast reads (only if step 0.2 shows script reads are too slow)
 
@@ -467,6 +467,7 @@ None at the moment.
 
 ## Log
 
+- 3 Dec 2026: v0.1.1 released with the audit fixes, on Pablo's word.
 - 3 Dec 2026, after the release: full audit of the work against every request (`program/AUDIT-2026-12-03b.md`).
 
 - 3 Dec 2026: last live checks with Pablo (send rerun on both test accounts, settings page, Claude desktop app), all
