@@ -288,3 +288,23 @@ def test_scripting_path_counts_come_from_mail_without_scanning(mail):
     mail.count = lambda q: pytest.fail("counted through the scope on the scripting path")
     gate = Gate(parse_policy(POLICY), mail)
     assert gate.mailbox_counts("Work")
+
+
+def test_scripting_path_refuses_a_search_of_gmail_all_mail():
+    from test_scriptmail import FakeRunner, fields
+
+    from mailgate.scriptmail import ScriptMail
+
+    runner = FakeRunner()
+    uuid = "6F1C2A3B-0000-4000-8000-0000000000AA"
+    runner.accounts[1]["id"] = uuid
+    runner.boxes[("Gmail", "[Gmail]/All Mail")] = [fields(70, "Trashed a moment ago")]
+    policy = parse_policy({"version": 1, "accounts": {"Gmail": {"uuid": uuid, "max": ["read"]}},
+                           "default_profile": "p", "profiles": {"p": {"accounts": {"Gmail": {
+                               "capabilities": ["read"], "mailboxes": {"mode": "all_except",
+                                                                       "names": ["[Gmail]/Spam"]}}}}}})
+    gate = Gate(policy, ScriptMail(runner))
+    assert [a.name for a in gate.accounts()] == ["Gmail"]  # the account qualifies; only All Mail is withheld
+    with pytest.raises(Refused):
+        gate.search(account="Gmail", mailbox="[Gmail]/All Mail")
+    assert not runner.pages("Gmail", "[Gmail]/All Mail")

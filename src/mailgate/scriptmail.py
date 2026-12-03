@@ -188,9 +188,13 @@ class ScriptMail:
         if account not in self._account_map():
             return []
         unread = self._run("unread.js", account)
+        # Gmail's All Mail is not offered: scripts cannot see a message's labels, so a message trashed or marked as
+        # spam a moment ago, still in Mail's local All Mail, would pass as an All Mail message. (Mail's index on the
+        # development Mac held no Spam or Trash message in All Mail on 3 Dec 2026; this does not rely on it.) The
+        # path is still used internally to address single Gmail messages.
         out = [
-            Mailbox(account, path, 0, int(unread.get(path, 0)), all_mail=_is_all_mail(path))
-            for path in self._tree(account)
+            Mailbox(account, path, 0, int(unread.get(path, 0)), all_mail=False)
+            for path in self._tree(account) if not _is_all_mail(path)
         ]
         return sorted(out, key=lambda m: m.path.lower())
 

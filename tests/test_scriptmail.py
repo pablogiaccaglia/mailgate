@@ -318,7 +318,7 @@ def test_thread_lookup_scans_the_mailbox_the_message_was_listed_from(runner):
 def test_mailboxes_report_unread_and_all_mail(runner):
     mail = ScriptMail(runner)
     boxes = {m.path: m for m in mail.mailboxes("Gmail")}
-    assert boxes["[Gmail]/All Mail"].all_mail and not boxes["INBOX"].all_mail
+    assert "[Gmail]/All Mail" not in boxes and not boxes["INBOX"].all_mail
     assert boxes["INBOX"].unread == 2 and boxes["INBOX"].total == 0
     assert mail.mailboxes("Unknown") == []
 
@@ -327,7 +327,8 @@ def test_localised_all_mail_and_inbox_names(runner):
     runner.trees["Gmail"] = ["INBOX", "[Gmail]/Tutti i messaggi", "[Gmail]/Bozze"]
     runner.trees["Work"] = ["Posta in arrivo", "Bozze"]
     mail = ScriptMail(runner)
-    assert [m.path for m in mail.mailboxes("Gmail") if m.all_mail] == ["[Gmail]/Tutti i messaggi"]
+    assert "[Gmail]/Tutti i messaggi" not in [m.path for m in mail.mailboxes("Gmail")]
+    assert mail._all_mail_path("Gmail") == "[Gmail]/Tutti i messaggi"
     runner.boxes[("Work", "Posta in arrivo")] = [fields(4)]
     assert [s.row for s in mail.search(Query(scope=scope(Work={"Posta in arrivo"})))] == [4]
 
@@ -448,3 +449,9 @@ def test_message_with_an_incomplete_answer_raises(runner):
     mail._run = lambda name, *a, **k: {"content": "x", "to": [], "cc": []} if name == "message.js" else runner(name, *a)
     with pytest.raises(MailError, match="lacks bcc, attachments"):
         mail.message(row, 1000)
+
+
+def test_gmail_all_mail_is_not_offered(runner):
+    runner.boxes[("Gmail", "[Gmail]/All Mail")] = [fields(70, "Trashed a moment ago")]
+    mail = ScriptMail(runner)
+    assert "[Gmail]/All Mail" not in [mb.path for mb in mail.mailboxes("Gmail")]

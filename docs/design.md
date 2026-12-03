@@ -263,7 +263,9 @@ the scripting path a Gmail account is therefore usable only when its rule hides 
 which Gmail keeps apart from every other label (none of 199 such messages on the development Mac carried another
 label), and gives no mailbox its own capabilities. Any other rule on a Gmail account leaves that account out on this
 path, and `mail_policy` and `mailgate doctor` say that the rule needs the index. Setup's default rule (hide junk,
-spam and trash) qualifies.
+spam and trash) qualifies. Gmail's All Mail is not offered as a mailbox on this path: a message trashed or marked as
+spam a moment earlier can still sit in Mail's local All Mail, and without labels it would pass as an All Mail
+message. The path is still used inside mailgate to address single Gmail messages.
 
 ### Bounded scripts
 
