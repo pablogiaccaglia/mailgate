@@ -122,7 +122,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | # | Step | State | Evidence |
 |---|---|---|---|
 | 7.1 | README with separate getting-started paths, the guarantee table and the threat model | done | `README.md`: what mailgate protects against per agent app, setup without and with a terminal, the policy, tools, how it works, known limits, development and live-test markers |
-| 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | done | `program/AUDIT-2026-12-02.md`: 3 high, 14 medium and 6 low findings fixed (or set aside with the reason), 298 tests pass, live checks pass again |
+| 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | done | `program/AUDIT-2026-12-02.md`: 3 high, 14 medium and 6 low findings fixed (or set aside with the reason), 301 tests pass, live checks pass again |
 | 7.3 | Public release v0.1.0 | blocked | Pablo's go is given for right after the checks; waits for the sitting (send rerun, settings click-through, desktop app) |
 | 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
 
@@ -414,9 +414,9 @@ internal for finding message files.
 - Does the Claude desktop app show MCP confirmation forms? The native dialog does not depend on them.
 
 
-- From the audit, still to check on live Mail: whether Gmail Trash or Spam rows keep links to user labels, whether
-  Mail matches mailbox names without regard to letter case, and whether Claude Code honours the forced prompt on
-  `mail_send` and `mail_trash`.
+- From the audit, one question is still to check on live Mail: whether Mail matches mailbox names without regard to
+  letter case. The other two were checked on 2 December: Gmail Trash and Spam rows carry no user-label links (none of
+  199), and Claude Code stops a pre-approved `mail_trash` call for the person's answer.
 
 - The live send checks (step 3.4, both accounts) ran before the audit changed the send path (lock, dialog text,
   recipient cap, sent-copy lookup); they need a rerun with Pablo clicking before the release.
