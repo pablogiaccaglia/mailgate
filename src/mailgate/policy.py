@@ -19,6 +19,7 @@ from pathlib import Path
 CAPABILITIES: tuple[str, ...] = ("read", "save", "flag", "organize", "draft", "send", "trash")
 SEND_MODES: tuple[str, ...] = ("draft_only", "confirm", "allowlist")
 MAILBOX_MODES: tuple[str, ...] = ("all_except", "only")
+GMAIL_PREFIXES: tuple[str, ...] = ("[Gmail]/", "[Google Mail]/")
 INBOX = "INBOX"
 SUPPORTED_VERSION = 1
 
@@ -181,7 +182,16 @@ def _covers(name: str, path: str) -> bool:
     name, path = _normal(name), _normal(path)
     if name == INBOX:
         return path == INBOX
-    return path == name or path.startswith(name + "/")
+    if path == name or path.startswith(name + "/"):
+        return True
+    # Gmail keeps its own mailboxes under "[Gmail]/" (or "[Google Mail]/"), and mailgate once listed them by their
+    # short names, so policies written then say "Spam" for "[Gmail]/Spam". The short name still covers it; without
+    # this, an "all except Spam" rule from those policies would leave Gmail's Spam visible.
+    for prefix in GMAIL_PREFIXES:
+        if path.startswith(prefix) and not name.startswith(prefix):
+            rest = path[len(prefix):]
+            return rest == name or rest.startswith(name + "/")
+    return False
 
 
 def _expect_keys(obj: object, where: str, required: set[str], optional: set[str]) -> dict:

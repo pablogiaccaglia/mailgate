@@ -6,15 +6,17 @@ tools. The owner decides which actions are allowed (read, draft, send, organise,
 mailboxes the agent can see. The plan, its progress, the decisions and the open questions are all kept in this file,
 so any session resumes from here; the private facts this file leaves out are in `program/LOCAL.md`.
 
-## Where things stand (2 Dec 2026)
+## Where things stand (3 Dec 2026)
 
-Phases 1 to 3 are done. mailgate reads Apple Mail within a policy and, where the policy allows, marks messages,
-moves them, creates mailboxes, writes drafts (new, reply, forward) and saves attachments into one folder. All of it
-is checked on the real Mail of the development Mac, changes only on the test account. Sending behind a confirmation
-dialog and moving to Trash were checked live with Pablo clicking. Phase 4 is done apart from the desktop extension, the settings page (phase 5) works, and the audit of
-step 7.2 is done with its findings fixed (`program/AUDIT-2026-12-02.md`). Changes are now
-checked live on both a Gmail and an IMAP (Aruba) account; drafts and sends use a visible compose window, which
-saves on Aruba and leaves nothing open in Mail. Sending was checked live on both accounts with Pablo clicking the dialogs.
+Phases 1 to 5 are done and checked on the real Mail of the development Mac, with changes made only on the two test
+accounts. The audit of step 7.2 is done with its findings fixed (`program/AUDIT-2026-12-02.md`). On 3 December Pablo
+sat at the Mac for the last live checks: sending behind the confirmation dialog passed again on both test accounts
+after the audit's changes, the settings page showed the right content, and a send from the Claude desktop app raised
+mailgate's dialog inside the app and went out after Pablo clicked Send.
+
+The release is on hold by Pablo's decision until phase 10 is done. Phase 10 adds four ways of sending (with trusted
+recipients), makes Mail scripting the default read path so that no Full Disk Access is needed, and gives the settings
+page a cleaner design.
 
 ## Decisions
 
@@ -32,17 +34,19 @@ saves on Aruba and leaves nothing open in Mail. Sending was checked live on both
 | Policy format | JSON at `~/.config/mailgate/policy.json`, mode 600, written atomically under a lock, re-read when it changes. | default |
 | Tool exposure | Tools whose capability the active profile does not grant anywhere are not registered at all. Annotations such as `readOnlyHint` are set accurately but never relied on. | default |
 | Message selection | Every tool takes message handles returned by search or thread tools; no tool selects a message by subject text. | default |
-| Send default | `draft_only`: no send tool exists unless the policy turns sending on. | default |
-| Read path | Listing, search and threads from Mail's index database (read-only); bodies from message files with Full Disk Access, from scripts otherwise; changes through scripts. Measured: 0.05 s against 42 s for the newest 50 of an 86,525-message inbox. | default, 2 Dec |
+| Send default | `draft_only`: no send tool exists unless the policy turns sending on. Phase 10 renames it Off. | default |
+| Read path | With Full Disk Access: listing, search and threads from Mail's index database (read-only), bodies from message files. Without it: Mail scripting, bounded to recent pages on large mailboxes (see "Access to Mail"). Changes always go through scripts. Measured: 0.05 s against 42 s for the newest 50 of an 86,525-message inbox. | default, 2 Dec; Pablo, 3 Dec |
 | Script language | JavaScript for Automation, values through `argv`, JSON output; AppleScript only where JXA has a defect for an operation. | default, 2 Dec |
 | IMAP write tests | A second test target: a folder `mailgate-test` in an IMAP account of Pablo's (named in `program/LOCAL.md`); sends only to that account's own address; its other folders stay read-only for tests. | Pablo, 2 Dec |
 | First user's client | The Claude desktop app, so the desktop extension and a settings screen opened by double-click are on the critical path. | Pablo, 2 Dec |
 | Composing | Drafts and sends go through Mail's scripting with a visible compose window (about a second on screen); no account passwords are handled by mailgate. | Pablo, 2 Dec |
-| Release | Public right away once the remaining live checks pass (send rerun on both test accounts, settings click-through, Claude desktop app): make the repository public and tag v0.1.0, then install for the first user from the public release. | Pablo, 2 Dec |
+| Release | Held until phase 10 is done (send options, scripting-first access, cleaner settings page); then make the repository public, tag v0.1.0 and install for the first user from the public release. Replaces the 2 Dec decision to release right after the live checks. | Pablo, 3 Dec |
 | Desktop route | The Claude desktop app is served by `mailgate install claude-desktop` (run by `install.sh` when the app is present), which writes the app's own server configuration; a `.mcpb` extension is optional polish, to be built against the current format specification after the release. | default, 2 Dec |
 | Codex registration | mailgate registered in Pablo's Codex with the read-only profile (a backup of the config is kept in /tmp); a `codex exec` run saw the seven read tools and no send tool. | Pablo, 2 Dec |
 | Handles | A handle carries the index row id and the message's RFC Message-ID, so it can be found again if a move gives the message a new row. | default, 2 Dec |
-| Full Disk Access | Required for the app that runs mailgate, including the Claude desktop app; no script path for listing. Setup asks for it, the README states that it is a broad permission. | Pablo, 2 Dec |
+| Access to Mail | Mail scripting is the default read path, so the only permission needed is macOS's own Automation prompt, as with the original Apple Mail connector. Reading Mail's index stays as an optional speed-up for those who grant Full Disk Access, offered by mailgate with the Settings pane opened and the one item to switch on named. Replaces the 2 Dec decision to require Full Disk Access. | Pablo, 3 Dec |
+| Send options | Four ways of sending, one per profile: Off (the agent writes drafts, the person sends from Mail), Open in Mail (the agent's send opens the draft in a Mail compose window and the person presses Send), Ask each time (mailgate's dialog) and Send without asking (sends in the background, hourly cap kept). A list of trusted recipients can get its own option, apart from everyone else; it replaces the `allowlist` mode, which older policies keep working under. | Pablo, 3 Dec |
+| Settings page | Gets a cleaner design before the release; Pablo found the content right and the look poor. | Pablo, 3 Dec |
 | Gmail labels | A Gmail message belongs to its INBOX and user labels; only without those to Gmail's own labels (siblings of All Mail: Important, Starred, Sent, Spam, Trash, Drafts); only without any label to All Mail. Without this, "only INBOX" hid 4,894 of 89,107 Gmail inbox messages (those also marked Important). | default, 2 Dec |
 
 ## Steps
@@ -56,7 +60,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 0.1 | Repository skeleton: licence, `pyproject.toml`, `CLAUDE.md`, this file, `tools/check_tree.py`; private GitHub repository | done | commit 6dbea87; tree check reads 6 account identities from Mail and rejects a probe file holding a real address |
 | 0.2 | Read-speed measurements on a 86,525-message inbox and a 4,183-message one, one query at a time on an idle Mail; decide whether script reads are enough or search needs Mail's index | done | Scripts: 42 s for the newest 50 on the large inbox. Index: 0.05-0.3 s for every listing and search tried. Decision: reads from the index ("Read path" below) |
 | 0.3 | Compare AppleScript and JavaScript for Automation on argument passing, structured output and bulk reads; check in the test mailbox whether a message id survives a move | done | JXA chosen ("Scripts" below). On Gmail the id survives a move, but the scripted move kept the INBOX label ("Moves on Gmail" below). Non-Gmail IMAP not tested: no writable account |
-| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | doing | The dialog was checked from the live send tests (pytest), where it came up in front of Mail and returned the answer; raised from a server started by an agent app (the Claude desktop app in particular) it is not yet checked |
+| 0.4 | Check that a confirmation dialog raised by a server started from Claude Code appears in front and returns the answer | done | 3 Dec: started by the Claude desktop app, mailgate's send dialog came up in front, Pablo clicked Send and the message went out (audit log and journal record it). Getting there needed two fixes (Gmail mailbox names, `mail_policy` without the index) and showed which program macOS checks ("Which program macOS checks" below) |
 | 0.5 | Write the design spec in `docs/design.md` from the plan and the spike results | done | `docs/design.md`: parts, policy format, visibility rule (every mailbox of a message must be visible; Gmail labels count, All Mail only for archived mail), handles, read path, tools, sending, audit |
 
 ### Phase 1: policy core and read tier
@@ -100,7 +104,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 4.1 | `mailgate setup` and `mailgate policy show` | done | `cli.py`: setup asks per account for a preset (or takes `--account NAME=PRESET --yes`), pins Mail's account identifier, writes the policy atomically with mode 600 after validating it; `policy show` prints a table, `policy check` validates |
 | 4.2 | `mailgate doctor` | done | Run on the development Mac: policy, Mail scripting, Full Disk Access, which apps may control Mail (terminals flagged), the old apple-mail plugin in Claude Code and Codex, and registration in each client |
 | 4.3 | `mailgate install claude-code` (plugin and marketplace manifest) and `mailgate install codex` | done | Installers for Claude Code, Codex and the Claude desktop app; plugin and marketplace manifests. Codex: registered with the read-only profile on the development Mac; a `codex exec` run listed the seven read tools, reported the policy correctly and found no tool able to send |
-| 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | blocked | Route for the first release is `mailgate install claude-desktop`; checking it needs the Claude desktop app installed (Pablo, sitting planned for the evening of 2 Dec). The `.mcpb` extension comes after the release |
+| 4.4 | `.mcpb` extension for the Claude desktop app, verified on the development Mac | moved | `mailgate install claude-desktop` checked on 3 Dec: the app started mailgate, listed its tools and sent through the dialog. The `.mcpb` extension comes after the release |
 | 4.5 | One-command installer for a Mac with nothing installed | done | `install.sh` (uv if missing, `uv tool install`, setup, install for the clients found, doctor, privacy-setting instructions). Checked: `uv tool install` into a temporary folder gives working `mailgate` and `mailgate-mcp`, and the wheel holds all 11 Mail scripts. The `curl … | bash` route works only once the repository is public |
 
 ### Phase 5: settings screen
@@ -109,7 +113,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|---|
 | 5.1 | Local page opened by `mailgate settings`: accounts and mailboxes, preset per account and profile, send mode and recipients, recent activity | done | `settings.py`, `settings.html`; 127.0.0.1 at a random port, a key per launch, Host and Origin checked; tests over HTTP |
 | 5.2 | A change that widens access asks for confirmation in a native dialog before it is saved | done | `policy.widenings` (10 tests); a widening save shows the list in a dialog and writes only after Save; narrowing saves at once |
-| 5.3 | Check the screen in the browser, screenshots in the docs | doing | Rendered with headless Chrome against a copy of the real policy: the six accounts, presets, mailbox counts, send mode, folder and activity show correctly. The Chrome extension could not open a 127.0.0.1 address (error page), so clicking through the page and the save dialog in a real browser is still to do, with Pablo. `install.sh` now creates a double-click launcher `~/Applications/mailgate Settings.command` |
+| 5.3 | Check the screen in the browser, screenshots in the docs | doing | Rendered with headless Chrome against a copy of the real policy: the six accounts, presets, mailbox counts, send mode, folder and activity show correctly. The Chrome extension could not open a 127.0.0.1 address (error page), so clicking through the page and the save dialog in a real browser is still to do, with Pablo. `install.sh` now creates a double-click launcher `~/Applications/mailgate Settings.command`. 3 Dec: Pablo checked the page; content right, look poor (step 10.5) |
 
 ### Phase 6: fast reads (only if step 0.2 shows script reads are too slow)
 
@@ -123,8 +127,20 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|---|
 | 7.1 | README with separate getting-started paths, the guarantee table and the threat model | done | `README.md`: what mailgate protects against per agent app, setup without and with a terminal, the policy, tools, how it works, known limits, development and live-test markers |
 | 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | done | `program/AUDIT-2026-12-02.md`: 3 high, 14 medium and 6 low findings fixed (or set aside with the reason), 301 tests pass, live checks pass again |
-| 7.3 | Public release v0.1.0 | blocked | Pablo's go is given for right after the checks; waits for the sitting (send rerun, settings click-through, desktop app) |
+| 7.3 | Public release v0.1.0 | blocked | Waits for phase 10 (Pablo, 3 Dec); the live checks it waited for passed on 3 Dec |
 | 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
+
+### Phase 10: send options, access without Full Disk Access, settings design (before the release)
+
+| # | Step | State | Evidence |
+|---|---|---|---|
+| 10.1 | Design in `docs/design.md` before code: the four send options and trusted recipients (policy format, how older `draft_only` and `allowlist` policies keep working, widening rules, hourly and recipient caps, what happens to `anthropic/requiresUserInteraction` when no dialog is meant); the scripting read path (how each guarantee now resting on the index holds or fails closed without it: Gmail's every-label rule, the draft-copy rule, scoped counts, handles; which queries stay bounded on a large mailbox) | todo | |
+| 10.2 | Send options and trusted recipients, with fixture vectors | todo | |
+| 10.3 | Scripting read backend, chosen when Mail's index is unreadable; the fixture vectors run against both read paths | todo | |
+| 10.4 | Setup, installer and `doctor` without a Full Disk Access step; the optional speed-up opens the right Settings pane and names the program macOS checks | todo | |
+| 10.5 | Cleaner settings page, checked in the browser with Pablo | todo | |
+| 10.6 | Live checks: reads through scripts on both test accounts; the four send options on both (Pablo clicks); the Claude desktop app with Python's Full Disk Access switched off | todo | Pablo |
+| 10.7 | README and design updated; independent review of the new parts, including a review by Codex | todo | |
 
 ### Phase 8: signed helper (later)
 
@@ -143,7 +159,9 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 
 | Needed for | What | State |
 |---|---|---|
-| Steps 3.4, 5.3, 0.4, 4.4 | One sitting at the Mac (about 15 minutes): six dialogs for the send rerun on both test accounts, a click-through of the settings page, installing the Claude desktop app and one dialog check from it | planned for the evening of 2 Dec |
+| Steps 3.4, 5.3, 0.4, 4.4 | One sitting at the Mac: send rerun on both test accounts, settings page, Claude desktop app | done 3 Dec |
+| Step 10.6 | A second sitting for the new send options and the desktop app without Full Disk Access | after 10.5 |
+| Housekeeping | Keep or revoke the Full Disk Access and Mail Automation grants that Homebrew's `python3.12` received on 3 Dec for the desktop check; mailgate stays registered in the Claude desktop app from the development folder (read-only profile); an unsent "mailgate desktop check" draft is in the Gmail test account's Drafts | waiting |
 | Step 7.4 | Access to the first user's Mac for the install | waiting |
 | Step 8.1 | Click the macOS consent prompt for the signed helper; decide on the paid Apple Developer Program (99 USD per year) for distribution | later |
 | Step 9.1 | A ChatGPT account on the plan the first user has | later |
@@ -382,6 +400,30 @@ passwords; that connector also composes through Mail and opens visible windows f
 mail. Mail's own passwords for Internet Accounts are not in the Keychain items other programs can read (no item for
 the Aruba servers), so direct IMAP and SMTP would have needed the person to type the password.
 
+### Which program macOS checks
+
+The Claude desktop app starts a local MCP server through its helper `Contents/Helpers/disclaimer`, which hands
+macOS's privacy responsibility to the server process. For mailgate that process is the Python interpreter of its
+virtual environment, Homebrew's `python3.12` on the development Mac. On 3 Dec macOS's privacy database showed it
+plainly: Full Disk Access switched on for Claude at 08:41 changed nothing, while a `python3.12` entry had appeared at
+08:38, at mailgate's first read attempt, switched off. After Pablo switched that entry on, the reads worked, and the
+first draft raised macOS's prompt for `python3.12` to control Mail. Both grants therefore belong to the interpreter,
+which serves any script it runs. From a terminal the same checks fall on the terminal app instead. This is why phase
+10 makes Mail scripting the default (only the Automation prompt, which macOS raises by itself), and it bears on step
+8.1: a helper of mailgate's own would hold both grants under its own name.
+
+### Gmail mailbox names in scripts
+
+On Gmail and on Aruba, Mail's scripting returns an account's mailboxes as one flat list of short names: Gmail's
+Drafts comes back as `Bozze` although it sits inside `[Gmail]`, and nested folders appear once at the top and once
+under their parent. Mail's index and `mailboxes.byName` both use the full path (`[Gmail]/Bozze`; the short name is
+refused). Until 3 Dec, `scripts/mailboxes.js` reported the short names, so setup and the settings page wrote them
+into policies. A rule "only Bozze" then hid Gmail's Drafts (it failed closed), and setup's default rule "all except
+Spam, Cestino" left Gmail's Spam and Trash visible (it failed open). The script now builds each path from the
+mailbox's chain of containers, a short name in an older policy still covers the `[Gmail]/` mailbox of that name, and
+`mailgate doctor` warns about policy names that match no mailbox. All six accounts of the development Mac (iCloud,
+three Gmail, two IMAP) now list exactly the names the index uses.
+
 ### Mailbox names on servers that nest folders in the inbox
 
 Aruba keeps every folder inside the inbox. Mail's index stores those folders as `INBOX/Trash`, `INBOX/Sent`, while
@@ -409,17 +451,13 @@ internal for finding message files.
 - The live send of step 3.4 was seen in the test account's Sent (right From) but not in its inbox within two
   minutes. Gmail may file self-addressed mail under Sent only; not checked further.
 
-- How fast are reads on the large inbox (step 0.2)?
-- Does a message id survive a move between mailboxes (step 0.3)? Handles depend on it.
-- Does the Claude desktop app show MCP confirmation forms? The native dialog does not depend on them.
-
-
 - From the audit, one question is still to check on live Mail: whether Mail matches mailbox names without regard to
   letter case. The other two were checked on 2 December: Gmail Trash and Spam rows carry no user-label links (none of
   199), and Claude Code stops a pre-approved `mail_trash` call for the person's answer.
 
-- The live send checks (step 3.4, both accounts) ran before the audit changed the send path (lock, dialog text,
-  recipient cap, sent-copy lookup); they need a rerun with Pablo clicking before the release.
+- The README (desktop row of the guarantee table, setup step 2, known limits) and the installer's message tell people
+  to give the Claude app Full Disk Access, which does not help ("Which program macOS checks"). Rewritten in step 10.7,
+  when the access model changes.
 - `mail_send` sends the draft's cleaned text, the same text the dialog shows, so invisible joiners (in joined emoji,
   and the zero-width non-joiner some scripts need) are removed from what is sent.
 
@@ -428,6 +466,10 @@ internal for finding message files.
 None at the moment.
 
 ## Log
+
+- 3 Dec 2026: last live checks with Pablo (send rerun on both test accounts, settings page, Claude desktop app), all
+  passed after two fixes; Gmail mailbox names fixed, including a fail-open in setup's default rule; Pablo decided the
+  send options, scripting-first access and a settings redesign before the release (phase 10).
 
 - 2 Dec 2026: an audit covered the installed plugin, the macOS consent records and the author's own MCP tools, and
   online research covered existing servers, official connectors, client connectivity, gateways and threats. The

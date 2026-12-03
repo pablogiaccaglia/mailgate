@@ -232,6 +232,25 @@ def _desktop_config() -> Path:
     return Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"
 
 
+def unknown_mailbox_rows(policy, accounts, list_mailboxes) -> list[tuple[str, str, str]]:
+    """Warn about mailbox names in the policy that cover no mailbox Mail lists: a typo, a deleted folder or a name
+    from another language hides nothing in an "all except" rule and shows nothing in an "only" rule."""
+    from .policy import _covers
+
+    rows = []
+    for account in accounts:
+        paths = list_mailboxes(account)
+        for profile in policy.profiles.values():
+            grant = profile.accounts.get(account)
+            if grant is None:
+                continue
+            for name in [*grant.mailboxes.names, *grant.overrides]:
+                if not any(_covers(name, path) for path in paths):
+                    rows.append(("warn", "policy mailbox",
+                                 f"profile {profile.name!r}, account {account!r}: no mailbox in Mail matches {name!r}"))
+    return rows
+
+
 def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
     """(state, check, detail) rows; state is ok, warn or fail."""
     rows: list[tuple[str, str, str]] = []
@@ -251,6 +270,8 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
                     rows.append(("warn", "policy account", f"{name!r} is in the policy but not in Mail"))
                 elif ceiling.uuid and ceiling.uuid != names[name]:
                     rows.append(("fail", "policy account", f"{name!r} in Mail is not the account the policy pinned"))
+            rows += unknown_mailbox_rows(policy, [n for n in policy.accounts if n in names],
+                                         lambda account: run_script("mailboxes.js", account))
     except Exception as exc:  # noqa: BLE001 - doctor reports every failure as a row
         rows.append(("fail", "Mail scripting", f"{exc}"))
     try:

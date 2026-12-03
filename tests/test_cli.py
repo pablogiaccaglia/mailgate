@@ -119,3 +119,17 @@ def test_build_policy_hides_the_given_mailboxes():
 def test_junk_and_trash_are_recognised(path, hidden):
     from mailgate.actions import is_junk_or_trash
     assert is_junk_or_trash(path) is hidden
+
+
+def test_doctor_warns_about_policy_mailboxes_mail_does_not_list():
+    from mailgate.cli import unknown_mailbox_rows
+    from mailgate.policy import parse_policy
+
+    policy = parse_policy({
+        "version": 1, "accounts": {"Work": {"uuid": "6F1C2A3B-0000-4000-8000-000000000001", "max": ["read"]}},
+        "default_profile": "p",
+        "profiles": {"p": {"accounts": {"Work": {"capabilities": ["read"],
+                                                 "mailboxes": {"mode": "all_except", "names": ["Spam", "Junk"]}}}}},
+    })
+    rows = unknown_mailbox_rows(policy, ["Work"], lambda account: ["INBOX", "[Gmail]/Spam"])
+    assert [r[2] for r in rows] == ["profile 'p', account 'Work': no mailbox in Mail matches 'Junk'"]

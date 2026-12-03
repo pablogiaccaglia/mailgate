@@ -112,3 +112,23 @@ def test_index_names_match_the_names_scripts_use(setup):
         from_index = {mb.path for mb in backend.mailboxes(account)}
         assert from_index <= listed, sorted(from_index - listed)
         assert len(listed) == len(run_script("mailboxes.js", account))  # no path listed twice
+
+
+def test_setup_default_hides_junk_and_trash(setup):
+    # Setup hides junk, spam and trash with an "all except" rule built from the script's names; the rule must hide
+    # those mailboxes as the index knows them (Gmail's "[Gmail]/Spam" once stayed visible).
+    from mailgate.actions import is_junk_or_trash
+    from mailgate.scripts import run_script
+
+    backend = AppleMail()
+    ids = {a.name: a.uuid for a in backend.accounts()}
+    for account in [n.strip() for n in os.environ["MAILGATE_LIVE_ACCOUNTS"].split(",")]:
+        hidden = [p for p in run_script("mailboxes.js", account) if is_junk_or_trash(p)]
+        assert hidden, f"no junk or trash mailbox found in {account}"
+        policy = parse_policy({
+            "version": 1, "accounts": {account: {"uuid": ids[account], "max": ["read"]}}, "default_profile": "p",
+            "profiles": {"p": {"accounts": {account: {
+                "capabilities": ["read"], "mailboxes": {"mode": "all_except", "names": hidden}}}}},
+        })
+        visible = [mb.path for mb, _ in Gate(policy, backend).mailboxes(account)]
+        assert not [p for p in visible if is_junk_or_trash(p)], visible

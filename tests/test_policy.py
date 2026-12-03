@@ -151,3 +151,22 @@ def test_load_policy_reads_a_valid_file(tmp_path):
     path = tmp_path / "policy.json"
     path.write_text(json.dumps(VECTORS["policy"]))
     assert load_policy(path).default_profile == "assistant"
+
+
+@pytest.mark.parametrize(
+    ("mode", "names", "path", "visible"),
+    [
+        ("all_except", ["Spam", "Cestino"], "[Gmail]/Spam", False),  # short name from an older policy still hides
+        ("all_except", ["Spam"], "[Google Mail]/Spam", False),
+        ("all_except", ["[Gmail]/Spam"], "[Gmail]/Spam", False),
+        ("all_except", ["Spam"], "[Gmail]/Bozze", True),
+        ("only", ["Bozze"], "[Gmail]/Bozze", True),
+        ("only", ["[Gmail]/Bozze"], "[Gmail]/Bozze", True),
+        ("only", ["[Gmail]/Bozze"], "Bozze", False),  # a full Gmail name does not cover a user mailbox
+        ("only", ["Gmail"], "[Gmail]/Bozze", False),
+    ],
+)
+def test_short_names_cover_gmail_mailboxes(mode, names, path, visible):
+    from mailgate.policy import MailboxRule
+
+    assert MailboxRule(mode, tuple(names)).visible(path) is visible
