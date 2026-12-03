@@ -33,7 +33,7 @@ def ctx():
         "profiles": {"live": {"accounts": {account: {"capabilities": caps}}, "send": {"mode": "confirm"}}},
     })
     gate = Gate(policy, backend)
-    state = {}
+    state = {"backend": backend, "uuid": {a.name: a.uuid for a in backend.accounts()}[account], "caps": caps}
     yield gate, Actions(gate), account, state
     os.environ.pop("MAILGATE_ONLY_WRITE_ACCOUNT", None)
 
@@ -72,3 +72,63 @@ def test_3_trash_after_confirmation(ctx):
     out = actions.trash([state["cancelled_draft"]])
     print("answer:", out)
     assert out[0]["outcome"] == "moved to Trash"
+
+
+def with_send(account, state, send):
+    """Actions under the same account and backend with other send rules."""
+    policy = parse_policy({
+        "version": 1,
+        "accounts": {account: {"uuid": state["uuid"], "max": state["caps"]}},
+        "default_profile": "live",
+        "profiles": {"live": {"accounts": {account: {"capabilities": state["caps"]}}, "send": send}},
+    })
+    return Actions(Gate(policy, state["backend"]))
+
+
+def test_4_off_refuses_without_asking(ctx):
+    _, _, account, state = ctx
+    acts = with_send(account, state, {"mode": "off"})
+    draft = acts.draft(account, [account], f"mailgate-test live send (off) {time.strftime('%H%M%S')}",
+                       "Never sent: sending is off.")
+    assert draft["handle"]
+    with pytest.raises(Refused, match="off"):
+        acts.send(draft["handle"])
+    state["off_draft"] = draft["handle"]
+
+
+def test_5_open_in_mail(ctx):
+    _, _, account, state = ctx
+    acts = with_send(account, state, {"mode": "open_in_mail"})
+    draft = acts.draft(account, [account], f"mailgate-test live send (open in Mail) {time.strftime('%H%M%S')}",
+                       "Opened in Mail by the live send check; the person presses Send in Mail.")
+    assert draft["handle"]
+    print("\n>>> a Mail window opens: press Send in it")
+    out = acts.send(draft["handle"])
+    print("answer:", out)
+    assert out["outcome"] == "opened in Mail"
+
+
+def test_6_auto_sends_without_asking(ctx):
+    _, _, account, state = ctx
+    acts = with_send(account, state, {"mode": "auto"})
+    draft = acts.draft(account, [account], f"mailgate-test live send (auto) {time.strftime('%H%M%S')}",
+                       "Sent without a dialog by the live send check, to the account's own address.")
+    assert draft["handle"]
+    print("\n>>> no dialog expected")
+    out = acts.send(draft["handle"])
+    print("answer:", out)
+    assert out["outcome"] == "sent"
+
+
+def test_7_stricter_trusted_option_asks(ctx):
+    _, _, account, state = ctx
+    acts = with_send(account, state, {"mode": "auto", "trusted": {"recipients": [account], "mode": "confirm"}})
+    draft = acts.draft(account, [account], f"mailgate-test live send (trusted asks) {time.strftime('%H%M%S')}",
+                       "Must NOT be sent: the person clicks Cancel.")
+    assert draft["handle"]
+    print("\n>>> dialog: click Cancel")
+    with pytest.raises(Refused, match="did not confirm"):
+        acts.send(draft["handle"])
+    print("\n>>> dialog: click Move to Trash (two drafts)")
+    out = acts.trash([draft["handle"], state["off_draft"]])
+    assert all(o["outcome"] == "moved to Trash" for o in out)
