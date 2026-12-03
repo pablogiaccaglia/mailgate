@@ -264,6 +264,36 @@ def unknown_mailbox_rows(policy, accounts, list_mailboxes) -> list[tuple[str, st
     return rows
 
 
+def last_server_rows(policy, note_path: Path | None = None, gate_for=None) -> list[tuple[str, str, str]]:
+    """What the last agent server noted about itself (``read_path.json``): when it read through Mail's scripting, the
+    program it ran as lacks Full Disk Access, and Gmail accounts whose mailbox rule needs labels were left out for it.
+    Doctor runs from a terminal, which may hold the grant when the agent app's program does not."""
+    from .scripts import STATE_DIR
+
+    path = note_path or STATE_DIR / "read_path.json"
+    try:
+        note = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(note, dict) or note.get("read_path") != "scripts":
+        return []
+    program = Path(str(note.get("executable") or "")).name or "the program that runs it"
+    rows = [("warn", "last agent server", f"it ran as {program} without Full Disk Access ({note.get('time_utc')}),"
+             " so it read through Mail's scripting; run 'mailgate access'")]
+    if policy is not None:
+        if gate_for is None:
+            from .gate import Gate
+            from .scriptmail import ScriptMail
+
+            backend = ScriptMail()
+            gate_for = lambda name: Gate(policy, backend, name)  # noqa: E731
+        for name in policy.profiles:
+            for problem in gate_for(name).account_problems():
+                if "Gmail labels" in problem:
+                    rows.append(("warn", "last agent server", f"profile {name!r}: {problem}"))
+    return rows
+
+
 def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
     """(state, check, detail) rows; state is ok, warn or fail."""
     rows: list[tuple[str, str, str]] = []
@@ -296,6 +326,10 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
     except Exception:  # noqa: BLE001 - the scripting path needs no index
         rows.append(("fail", "Full Disk Access", "this program cannot read Mail's index, so agents run from it fall"
                      " back to Mail's scripting, slow on large mailboxes; run 'mailgate access'"))
+    try:
+        rows += last_server_rows(policy)
+    except Exception as exc:  # noqa: BLE001
+        rows.append(("warn", "last agent server", f"could not check: {exc}"))
     controllers = _tcc_mail_controllers()
     if controllers is None:
         rows.append(("warn", "Mail automation", "cannot read macOS's privacy records (needs Full Disk Access)"))

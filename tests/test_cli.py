@@ -164,3 +164,25 @@ def test_access_names_the_programs_without_opening_settings(monkeypatch, capsys)
     out = capsys.readouterr().out
     assert "python3.12" in out and "Terminal" in out and not opened
     assert cli.main(["access"]) == 0 and opened
+
+
+def test_doctor_names_accounts_the_last_scripting_server_left_out(tmp_path):
+    from mailgate.cli import last_server_rows
+
+    note = tmp_path / "read_path.json"
+    assert last_server_rows(None, note) == []
+    note.write_text(json.dumps({"read_path": "index", "executable": "/x/python3.12", "time_utc": "t"}))
+    assert last_server_rows(None, note) == []
+    note.write_text(json.dumps({"read_path": "scripts", "executable": "/x/python3.12", "time_utc": "t"}))
+
+    class FakeGate:
+        def account_problems(self):
+            return ["account 'G' is left out: its mailbox rule depends on Gmail labels, which ..."]
+
+    class Pol:
+        profiles = {"p": None}
+
+    rows = last_server_rows(Pol(), note, gate_for=lambda name: FakeGate())
+    assert "python3.12" in rows[0][2] and "mailgate access" in rows[0][2]
+    assert rows[1] == ("warn", "last agent server",
+                       "profile 'p': account 'G' is left out: its mailbox rule depends on Gmail labels, which ...")
