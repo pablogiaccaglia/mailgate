@@ -29,9 +29,9 @@ def app(tmp_path, monkeypatch):
     return a
 
 
-def form(preset="read_only", boxes=("INBOX",), mode="draft_only", recipients=()):
+def form(preset="read_only", boxes=("INBOX",), mode="off", trusted=(), trusted_mode="auto"):
     return {"accounts": {"Work": {"preset": preset, "mailboxes": list(boxes)}, "Home": {"preset": "none"}},
-            "send": {"mode": mode, "recipients": list(recipients)}, "save_folder": ""}
+            "send": {"mode": mode, "trusted": list(trusted), "trusted_mode": trusted_mode}, "save_folder": ""}
 
 
 def test_first_save_asks_and_writes(app):
@@ -77,7 +77,7 @@ def test_other_profiles_are_kept(app):
 
 
 def test_unknown_account_is_refused(app):
-    out = app.save({"accounts": {"Ghost": {"preset": "read_only", "mailboxes": []}}, "send": {"mode": "draft_only"}})
+    out = app.save({"accounts": {"Ghost": {"preset": "read_only", "mailboxes": []}}, "send": {"mode": "off"}})
     assert not out["saved"] and "no account named 'Ghost'" in out["message"]
 
 
@@ -144,3 +144,11 @@ def test_saving_keeps_an_existing_pin(app, monkeypatch):
     app.list_accounts = lambda: [{"name": "Work", "id": other}, ACCOUNTS[1]]
     out = app.save(form())
     assert out["saved"] and load_policy(app.policy_path).accounts["Work"].uuid == UUID
+
+
+def test_send_options_round_trip(app):
+    app.ask = lambda title, text, label: "confirm"
+    out = app.save(form(preset="full", mode="confirm", trusted=("*@example.com",), trusted_mode="auto"))
+    assert out["saved"], out
+    send = app.state()["send"]
+    assert send == {"mode": "confirm", "trusted": ["*@example.com"], "trusted_mode": "auto"}

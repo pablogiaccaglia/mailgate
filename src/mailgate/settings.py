@@ -85,8 +85,9 @@ class SettingsApp:
             "other_profiles": sorted(n for n in (policy.profiles if policy else {})
                                      if n != (profile.name if profile else None)),
             "accounts": accounts,
-            "send": {"mode": profile.send.mode if profile else "draft_only",
-                     "recipients": list(profile.send.recipients) if profile else []},
+            "send": {"mode": profile.send.mode if profile else "off",
+                     "trusted": list(profile.send.trusted) if profile else [],
+                     "trusted_mode": (profile.send.trusted_mode if profile else None) or "auto"},
             "save_folder": (policy.save_folder if policy else None) or str(Path.home() / "Downloads" / "mailgate"),
             "presets": PRESET_NAMES,
             "activity": self.activity(),
@@ -144,10 +145,10 @@ class SettingsApp:
                 raise PolicyError(f"Mail has no account named {name!r} to pin")
             ceilings[name] = {"uuid": pin, "max": [c for c in CAPABILITIES if c in used]}
         send = form.get("send") or {}
-        profile: dict = {"accounts": grants, "send": {"mode": send.get("mode", "draft_only")}}
-        recipients = [r.strip() for r in send.get("recipients", []) if r.strip()]
-        if recipients:
-            profile["send"]["recipients"] = recipients
+        profile: dict = {"accounts": grants, "send": {"mode": send.get("mode", "off")}}
+        trusted = [r.strip() for r in send.get("trusted", []) if r.strip()]
+        if trusted:
+            profile["send"]["trusted"] = {"recipients": trusted, "mode": send.get("trusted_mode", "auto")}
         data = {"version": 1, "accounts": ceilings, "default_profile": profile_name,
                 "profiles": {profile_name: profile, **others}}
         if form.get("save_folder"):

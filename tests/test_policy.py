@@ -82,7 +82,32 @@ FAIL_CLOSED = {
         lambda d: d["profiles"]["reader"]["accounts"]["Work"]["mailboxes"].update(names=[" "]),
         "non-empty mailbox names",
     ),
-    "bad send mode": (lambda d: d["profiles"]["assistant"].update(send={"mode": "always"}), "send 'mode'"),
+    "bad send mode": (lambda d: d["profiles"]["assistant"].update(send={"mode": "always"}), "'mode' must be one of"),
+    "recipients with a new mode": (
+        lambda d: d["profiles"]["assistant"].update(send={"mode": "confirm", "recipients": ["*@example.com"]}),
+        "under 'trusted'",
+    ),
+    "trusted with a legacy mode": (
+        lambda d: d["profiles"]["assistant"].update(
+            send={"mode": "allowlist", "recipients": ["*@example.com"],
+                  "trusted": {"recipients": ["*@example.com"], "mode": "auto"}}),
+        "'trusted' goes with",
+    ),
+    "trusted without recipients": (
+        lambda d: d["profiles"]["assistant"].update(
+            send={"mode": "confirm", "trusted": {"recipients": [], "mode": "auto"}}),
+        "at least one entry",
+    ),
+    "trusted with a bad mode": (
+        lambda d: d["profiles"]["assistant"].update(
+            send={"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "allowlist"}}),
+        "'mode' must be one of",
+    ),
+    "trusted with a bad pattern": (
+        lambda d: d["profiles"]["assistant"].update(
+            send={"mode": "confirm", "trusted": {"recipients": ["*.example.com"], "mode": "auto"}}),
+        "is not an address",
+    ),
     "allowlist without recipients": (
         lambda d: d["profiles"]["assistant"].update(send={"mode": "allowlist"}),
         "at least one entry",
@@ -132,7 +157,56 @@ def test_limits_fill_defaults():
     ],
 )
 def test_recipient_patterns(patterns, address, allowed):
-    assert SendRules("allowlist", patterns).recipient_allowed(address) is allowed
+    assert SendRules("confirm", patterns, "auto").is_trusted(address) is allowed
+
+
+def send_rules(send: dict) -> SendRules:
+    data = base()
+    data["profiles"]["assistant"]["send"] = send
+    return parse_policy(data).profile("assistant").send
+
+
+@pytest.mark.parametrize(
+    ("send", "expect"),
+    [
+        ({"mode": "draft_only"}, SendRules("off")),
+        ({"mode": "draft_only", "recipients": ["*@example.com"]}, SendRules("off")),
+        ({"mode": "allowlist", "recipients": ["*@example.com"]}, SendRules("confirm", ("*@example.com",), "auto")),
+        ({"mode": "open_in_mail"}, SendRules("open_in_mail")),
+        ({"mode": "auto"}, SendRules("auto")),
+        ({"mode": "off", "trusted": {"recipients": ["a@example.com"], "mode": "confirm"}},
+         SendRules("off", ("a@example.com",), "confirm")),
+    ],
+    ids=["draft_only", "draft_only with recipients", "allowlist", "open_in_mail", "auto", "off with trusted"],
+)
+def test_send_rules_read_old_and_new_forms(send, expect):
+    assert send_rules(send) == expect
+
+
+@pytest.mark.parametrize(
+    ("rules", "recipients", "mode"),
+    [
+        (SendRules("confirm", ("*@example.com",), "auto"), ["a@example.com", "b@example.com"], "auto"),
+        (SendRules("confirm", ("*@example.com",), "auto"), ["a@example.com", "c@example.org"], "confirm"),
+        (SendRules("auto", ("boss@example.org",), "confirm"), ["boss@example.org"], "confirm"),
+        (SendRules("off", ("a@example.com",), "open_in_mail"), ["a@example.com"], "open_in_mail"),
+        (SendRules("off", ("a@example.com",), "open_in_mail"), ["z@example.com"], "off"),
+        (SendRules("confirm"), ["a@example.com"], "confirm"),
+        (SendRules("confirm", ("*",), "auto"), [], "confirm"),
+    ],
+)
+def test_send_option_for_recipients(rules, recipients, mode):
+    assert rules.mode_for(recipients) == mode
+
+
+def test_send_tool_exists_when_any_option_sends():
+    data = base()
+    data["profiles"]["assistant"]["accounts"]["Work"]["capabilities"] = ["read", "send"]
+    data["profiles"]["assistant"]["send"] = {
+        "mode": "off", "trusted": {"recipients": ["a@example.com"], "mode": "confirm"}}
+    assert "send" in parse_policy(data).profile("assistant").granted()
+    data["profiles"]["assistant"]["send"] = {"mode": "off"}
+    assert "send" not in parse_policy(data).profile("assistant").granted()
 
 
 def test_load_policy_reports_missing_file(tmp_path):
@@ -170,3 +244,11 @@ def test_short_names_cover_gmail_mailboxes(mode, names, path, visible):
     from mailgate.policy import MailboxRule
 
     assert MailboxRule(mode, tuple(names)).visible(path) is visible
+
+
+SEND_VECTORS = json.loads((Path(__file__).parent / "vectors" / "send_options.json").read_text())
+
+
+@pytest.mark.parametrize("case", SEND_VECTORS["cases"], ids=lambda c: c["why"])
+def test_send_option_vectors(case):
+    assert send_rules(case["send"]).mode_for(case["recipients"]) == case["expect"]

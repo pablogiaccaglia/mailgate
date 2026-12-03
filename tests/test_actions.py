@@ -275,13 +275,16 @@ def test_save_attachment_needs_an_existing_name(mail, tmp_path):
 
 
 # sending ------------------------------------------------------------------------------------------------------
-def send_policy(mode="confirm", recipients=None, caps=("read", "draft", "send", "trash"), sends_per_hour=10):
+def send_policy(mode="confirm", recipients=None, caps=("read", "draft", "send", "trash"), sends_per_hour=10,
+                trusted=None):
     policy = copy.deepcopy(POLICY)
     policy["accounts"]["Work"]["max"] += ["send", "trash"]
     policy["profiles"]["assistant"]["accounts"]["Work"]["capabilities"] = list(caps)
     send = {"mode": mode}
     if recipients is not None:
         send["recipients"] = recipients
+    if trusted is not None:
+        send["trusted"] = {"recipients": trusted[0], "mode": trusted[1]}
     policy["profiles"]["assistant"]["send"] = send
     policy["limits"] = {**policy["limits"], "sends_per_hour": sends_per_hour}
     return policy
@@ -336,7 +339,50 @@ def test_allowlist_asks_for_an_unknown_recipient(mail):
     acts, asker = sender_actions(mail, send_policy("allowlist", ["bob@example.com"]), answer="cancel")
     with pytest.raises(Refused, match="did not confirm"):
         acts.send(a_draft(acts, to=("bob@example.com", "eve@example.org")))
-    assert "Not on your list of recipients: eve@example.org" in asker.asked[0][1]
+    assert "Not on your list of trusted recipients: eve@example.org" in asker.asked[0][1]
+    assert mail.sent == []
+
+
+def test_send_without_asking_sends_at_once(mail):
+    acts, asker = sender_actions(mail, send_policy("auto"))
+    out = acts.send(a_draft(acts))
+    assert out["outcome"] == "sent" and asker.asked == [] and len(mail.sent) == 1
+    assert journal.changes()[0]["outcome"] == "sent"
+
+
+def test_open_in_mail_opens_a_window_and_sends_nothing(mail):
+    acts, asker = sender_actions(mail, send_policy("open_in_mail"))
+    handle = a_draft(acts)
+    out = acts.send(handle)
+    assert out["outcome"] == "opened in Mail" and "review and send" in out["note"]
+    assert asker.asked == [] and mail.sent == []
+    assert mail.opened[0]["to"] == ["bob@example.com"] and mail.opened[0]["subject"] == "Quarterly numbers"
+    assert any(c.startswith("trash:") for c in mail.calls)  # the open window holds the message now
+    assert journal.changes()[0]["outcome"] == "opened"
+
+
+def test_opened_windows_count_towards_the_hourly_cap(mail):
+    acts, _ = sender_actions(mail, send_policy("open_in_mail", sends_per_hour=1))
+    acts.send(a_draft(acts))
+    with pytest.raises(Refused, match="sends per hour"):
+        acts.send(a_draft(acts))
+
+
+def test_trusted_recipients_get_their_own_option(mail):
+    acts, asker = sender_actions(mail, send_policy("confirm", trusted=(["*@example.com"], "auto")), answer="cancel")
+    acts.send(a_draft(acts, to=("bob@example.com", "ann@example.com")))
+    assert asker.asked == [] and len(mail.sent) == 1
+    with pytest.raises(Refused, match="did not confirm"):
+        acts.send(a_draft(acts, to=("bob@example.com", "eve@example.org")))
+    assert "Not on your list of trusted recipients: eve@example.org" in asker.asked[0][1]
+    assert len(mail.sent) == 1
+
+
+def test_off_with_trusted_recipients_refuses_everyone_else(mail):
+    acts, _ = sender_actions(mail, send_policy("off", trusted=(["bob@example.com"], "open_in_mail")))
+    with pytest.raises(Refused, match="sending to these recipients is off"):
+        acts.send(a_draft(acts, to=("eve@example.org",)))
+    assert acts.send(a_draft(acts))["outcome"] == "opened in Mail"
     assert mail.sent == []
 
 

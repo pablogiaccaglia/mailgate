@@ -192,6 +192,7 @@ class FakeMail:
         return self.attachment_data.get((row, name))
 
     sent: list = field(default_factory=list)
+    opened: list = field(default_factory=list)
 
     def send_message(self, account, sender, subject, body, to, cc, bcc) -> None:
         self.calls.append(f"send:{account}")
@@ -200,6 +201,11 @@ class FakeMail:
         row = self.add_message(account, ("Sent Messages",), subject=subject, sender=sender, text=body, read=True,
                                to=tuple(to))
         self.messages_[row].cc = tuple(cc)
+
+    def open_compose(self, account, sender, subject, body, to, cc, bcc) -> None:
+        self.calls.append(f"open_compose:{account}")
+        self.opened.append({"account": account, "sender": sender, "subject": subject, "body": body, "to": to,
+                            "cc": cc, "bcc": bcc})
 
     def trash(self, account: str, row: int) -> None:
         self.calls.append(f"trash:{row}")

@@ -1,0 +1,160 @@
+{
+  "about": "Which send option applies to a draft, given a profile's send rules and the draft's recipients. Every implementation of mailgate's policy must give these answers.",
+  "cases": [
+    {
+      "why": "draft_only means off",
+      "send": {
+        "mode": "draft_only"
+      },
+      "recipients": [
+        "a@example.com"
+      ],
+      "expect": "off"
+    },
+    {
+      "why": "allowlist sends to its recipients without asking",
+      "send": {
+        "mode": "allowlist",
+        "recipients": [
+          "*@example.com"
+        ]
+      },
+      "recipients": [
+        "a@example.com",
+        "b@example.com"
+      ],
+      "expect": "auto"
+    },
+    {
+      "why": "allowlist asks when one recipient is outside",
+      "send": {
+        "mode": "allowlist",
+        "recipients": [
+          "*@example.com"
+        ]
+      },
+      "recipients": [
+        "a@example.com",
+        "c@example.org"
+      ],
+      "expect": "confirm"
+    },
+    {
+      "why": "open in Mail for everyone",
+      "send": {
+        "mode": "open_in_mail"
+      },
+      "recipients": [
+        "a@example.com"
+      ],
+      "expect": "open_in_mail"
+    },
+    {
+      "why": "send without asking for everyone",
+      "send": {
+        "mode": "auto"
+      },
+      "recipients": [
+        "c@example.org"
+      ],
+      "expect": "auto"
+    },
+    {
+      "why": "trusted recipients get their own option",
+      "send": {
+        "mode": "confirm",
+        "trusted": {
+          "recipients": [
+            "*@example.com"
+          ],
+          "mode": "auto"
+        }
+      },
+      "recipients": [
+        "a@example.com"
+      ],
+      "expect": "auto"
+    },
+    {
+      "why": "one untrusted recipient gets the profile's option",
+      "send": {
+        "mode": "confirm",
+        "trusted": {
+          "recipients": [
+            "*@example.com"
+          ],
+          "mode": "auto"
+        }
+      },
+      "recipients": [
+        "a@example.com",
+        "c@example.org"
+      ],
+      "expect": "confirm"
+    },
+    {
+      "why": "a trusted option can be stricter",
+      "send": {
+        "mode": "auto",
+        "trusted": {
+          "recipients": [
+            "boss@example.org"
+          ],
+          "mode": "confirm"
+        }
+      },
+      "recipients": [
+        "boss@example.org"
+      ],
+      "expect": "confirm"
+    },
+    {
+      "why": "off for everyone but trusted recipients",
+      "send": {
+        "mode": "off",
+        "trusted": {
+          "recipients": [
+            "a@example.com"
+          ],
+          "mode": "open_in_mail"
+        }
+      },
+      "recipients": [
+        "z@example.com"
+      ],
+      "expect": "off"
+    },
+    {
+      "why": "a subdomain does not match *@domain",
+      "send": {
+        "mode": "confirm",
+        "trusted": {
+          "recipients": [
+            "*@example.com"
+          ],
+          "mode": "auto"
+        }
+      },
+      "recipients": [
+        "a@sub.example.com"
+      ],
+      "expect": "confirm"
+    },
+    {
+      "why": "letter case does not matter",
+      "send": {
+        "mode": "confirm",
+        "trusted": {
+          "recipients": [
+            "anna@example.com"
+          ],
+          "mode": "auto"
+        }
+      },
+      "recipients": [
+        "Anna@Example.com"
+      ],
+      "expect": "auto"
+    }
+  ]
+}

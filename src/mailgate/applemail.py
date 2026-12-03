@@ -328,6 +328,14 @@ class AppleMail:
         if result.get("sent") is not True:
             raise MailError("Mail did not accept the message for sending")
 
+    def open_compose(
+        self, account: str, sender: str, subject: str, body: str, to: list[str], cc: list[str], bcc: list[str]
+    ) -> None:
+        result = run_script("open_compose.applescript", sender, subject, body, "\n".join(to), "\n".join(cc),
+                            "\n".join(bcc), timeout=60, writes_account=account)
+        if result.get("opened") is not True:
+            raise MailError("Mail did not open the message")
+
     def trash(self, account: str, row: int) -> None:
         run_script("trash.js", account, self.script_mailbox(row), str(row), writes_account=account)
 

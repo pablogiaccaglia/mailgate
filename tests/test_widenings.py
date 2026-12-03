@@ -1,5 +1,7 @@
 import copy
 
+import pytest
+
 from mailgate.policy import parse_policy, widenings
 
 BASE = {
@@ -66,8 +68,42 @@ def test_looser_send_mode_and_new_recipients_are_wider():
         d["profiles"]["p"]["accounts"]["Work"]["capabilities"] = ["read", "send"]
         d["profiles"]["p"]["send"] = {"mode": "allowlist", "recipients": ["*@example.com"]}
     out = changed(go)
-    assert "sending changes from draft only to allowlist" in out
-    assert "mail to *@example.com may be sent without asking" in out
+    assert "sending changes from off (drafts only) to ask each time" in out
+    assert "mail to *@example.com is sent without asking" in out
+
+
+def send_policy(send):
+    d = copy.deepcopy(BASE)
+    d["profiles"]["p"]["accounts"]["Work"]["capabilities"] = ["read", "send"]
+    d["profiles"]["p"]["send"] = send
+    return parse_policy(d)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expect"),
+    [
+        ({"mode": "off"}, {"mode": "open_in_mail"}, ["sending changes from off (drafts only) to open in Mail"]),
+        ({"mode": "open_in_mail"}, {"mode": "confirm"}, []),
+        ({"mode": "confirm"}, {"mode": "open_in_mail"}, []),
+        ({"mode": "confirm"}, {"mode": "auto"}, ["sending changes from ask each time to send without asking"]),
+        ({"mode": "auto"}, {"mode": "confirm"}, []),
+        ({"mode": "confirm"}, {"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "auto"}},
+         ["mail to *@example.com is sent without asking"]),
+        ({"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "auto"}},
+         {"mode": "confirm", "trusted": {"recipients": ["*@example.com", "a@example.org"], "mode": "auto"}},
+         ["mail to a@example.org is sent without asking"]),
+        ({"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "auto"}},
+         {"mode": "confirm"}, []),
+        ({"mode": "allowlist", "recipients": ["*@example.com"]},
+         {"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "auto"}}, []),
+        ({"mode": "off"}, {"mode": "off", "trusted": {"recipients": ["a@example.com"], "mode": "open_in_mail"}},
+         ["mail to a@example.com opens in Mail"]),
+    ],
+    ids=["off to open", "open to confirm", "confirm to open", "confirm to auto", "auto to confirm", "trusted added",
+         "trusted pattern added", "trusted removed", "allowlist to its new form", "trusted open under off"],
+)
+def test_send_option_widenings(before, after, expect):
+    assert widenings(send_policy(before), send_policy(after)) == expect
 
 
 def test_no_old_policy_counts_everything():

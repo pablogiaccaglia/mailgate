@@ -189,6 +189,29 @@ def test_send_and_trash_force_a_prompt_in_claude_code(tmp_path, mail, state):
     assert tools["mail_search"].meta is None
 
 
+@pytest.mark.parametrize(
+    ("send", "forced"),
+    [
+        ({"mode": "confirm"}, True),
+        ({"mode": "off", "trusted": {"recipients": ["a@example.com"], "mode": "confirm"}}, True),
+        ({"mode": "open_in_mail"}, False),
+        ({"mode": "auto"}, False),
+        ({"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "auto"}}, False),
+        ({"mode": "allowlist", "recipients": ["*@example.com"]}, False),
+    ],
+    ids=["confirm", "off with trusted confirm", "open in Mail", "auto", "confirm with trusted auto", "allowlist"],
+)
+def test_send_forces_a_prompt_only_when_every_option_asks(tmp_path, mail, state, send, forced):
+    policy = copy.deepcopy(POLICY)
+    policy["accounts"]["Work"]["max"] += ["send", "trash"]
+    policy["profiles"]["assistant"]["accounts"]["Work"]["capabilities"] += ["send", "trash"]
+    policy["profiles"]["assistant"]["send"] = send
+    mcp, _, _ = start(tmp_path, mail, policy=policy)
+    tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
+    assert (tools["mail_send"].meta == {"anthropic/requiresUserInteraction": True}) is forced
+    assert tools["mail_trash"].meta == {"anthropic/requiresUserInteraction": True}
+
+
 def test_draft_only_profile_has_no_send_tool(tmp_path, mail, state):
     policy = copy.deepcopy(POLICY)
     policy["accounts"]["Work"]["max"] += ["send"]

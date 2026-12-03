@@ -17,7 +17,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CAPABILITIES: tuple[str, ...] = ("read", "save", "flag", "organize", "draft", "send", "trash")
-SEND_MODES: tuple[str, ...] = ("draft_only", "confirm", "allowlist")
+SEND_MODES: tuple[str, ...] = ("off", "open_in_mail", "confirm", "auto")
+# Values written before the four send options; read with their old meaning (see parse_policy).
+LEGACY_SEND_MODES: tuple[str, ...] = ("draft_only", "allowlist")
+# How much a send option leaves to the agent. Open in Mail and Ask each time rank equal: the person acts on every
+# message under both. Raising the rank of any recipient's option counts as widening access.
+SEND_RANK: dict[str, int] = {"off": 0, "open_in_mail": 1, "confirm": 1, "auto": 2}
+SEND_LABELS: dict[str, str] = {
+    "off": "off (drafts only)",
+    "open_in_mail": "open in Mail",
+    "confirm": "ask each time",
+    "auto": "send without asking",
+}
 MAILBOX_MODES: tuple[str, ...] = ("all_except", "only")
 GMAIL_PREFIXES: tuple[str, ...] = ("[Gmail]/", "[Google Mail]/")
 INBOX = "INBOX"
@@ -80,13 +91,32 @@ class AccountGrant:
 
 @dataclass(frozen=True)
 class SendRules:
-    mode: str = "draft_only"
-    recipients: tuple[str, ...] = ()
+    """What ``mail_send`` does: ``mode`` for any draft, ``trusted_mode`` for a draft whose recipients all match
+    ``trusted`` (when a trusted list exists)."""
 
-    def recipient_allowed(self, address: str) -> bool:
-        """True when ``address`` matches one of the allow-list patterns (only meaningful in ``allowlist``)."""
+    mode: str = "off"
+    trusted: tuple[str, ...] = ()
+    trusted_mode: str | None = None
+
+    def modes(self) -> frozenset[str]:
+        """Every option this profile can apply to some draft."""
+        return frozenset({self.mode} | ({self.trusted_mode} if self.trusted_mode is not None else set()))
+
+    @property
+    def sends(self) -> bool:
+        """True when some draft can reach Mail's Send (so ``mail_send`` exists)."""
+        return any(m != "off" for m in self.modes())
+
+    def mode_for(self, recipients: Iterable[str]) -> str:
+        recipients = list(recipients)
+        if self.trusted_mode is not None and recipients and all(self.is_trusted(r) for r in recipients):
+            return self.trusted_mode
+        return self.mode
+
+    def is_trusted(self, address: str) -> bool:
+        """True when ``address`` matches one of the trusted patterns."""
         addr = address.strip().lower()
-        for pattern in self.recipients:
+        for pattern in self.trusted:
             p = pattern.lower()
             if p == "*":
                 return True
@@ -138,7 +168,7 @@ class Profile:
             caps |= grant.capabilities
             for override in grant.overrides.values():
                 caps |= override
-        if self.send.mode == "draft_only":
+        if not self.send.sends:
             caps.discard("send")
         return frozenset(caps)
 
@@ -192,6 +222,44 @@ def _covers(name: str, path: str) -> bool:
             rest = path[len(prefix):]
             return rest == name or rest.startswith(name + "/")
     return False
+
+
+def _parse_patterns(value: object, where: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(r, str) for r in value):
+        raise PolicyError(f"{where} must be a list of addresses, *@domain or *")
+    bad = [r for r in value if not _RECIPIENT.match(r.strip())]
+    if bad:
+        raise PolicyError(f"{where}: {bad[0]!r} is not an address, *@domain or *")
+    return tuple(r.strip() for r in value)
+
+
+def _parse_send(raw: object, where: str) -> SendRules:
+    """The send rules of one profile. Older values keep their meaning: ``draft_only`` is ``off``, and ``allowlist``
+    with ``recipients`` is ``confirm`` with those recipients trusted under ``auto``."""
+    body = _expect_keys(raw, where, {"mode"}, {"recipients", "trusted"})
+    mode = body["mode"]
+    if mode not in SEND_MODES + LEGACY_SEND_MODES:
+        raise PolicyError(f"{where}: 'mode' must be one of {', '.join(SEND_MODES)}")
+    if mode in LEGACY_SEND_MODES:
+        if "trusted" in body:
+            raise PolicyError(f"{where}: 'trusted' goes with the modes {', '.join(SEND_MODES)}, not {mode!r}")
+        recips = _parse_patterns(body.get("recipients", []), f"{where}, 'recipients'")
+        if mode == "draft_only":
+            return SendRules("off")  # recipients meant nothing under draft_only
+        if not recips:
+            raise PolicyError(f"{where}: mode 'allowlist' needs at least one entry in 'recipients'")
+        return SendRules("confirm", recips, "auto")
+    if "recipients" in body:
+        raise PolicyError(f"{where}: list trusted recipients under 'trusted' (with their own 'mode')")
+    if "trusted" not in body:
+        return SendRules(mode)
+    tbody = _expect_keys(body["trusted"], f"{where}, 'trusted'", {"recipients", "mode"}, set())
+    if tbody["mode"] not in SEND_MODES:
+        raise PolicyError(f"{where}, 'trusted': 'mode' must be one of {', '.join(SEND_MODES)}")
+    trusted = _parse_patterns(tbody["recipients"], f"{where}, 'trusted', 'recipients'")
+    if not trusted:
+        raise PolicyError(f"{where}, 'trusted': 'recipients' needs at least one entry")
+    return SendRules(mode, trusted, tbody["mode"])
 
 
 def _expect_keys(obj: object, where: str, required: set[str], optional: set[str]) -> dict:
@@ -288,18 +356,7 @@ def parse_policy(data: object) -> Policy:
 
         send = SendRules()
         if "send" in pbody:
-            sbody = _expect_keys(pbody["send"], f"{pwhere}, 'send'", {"mode"}, {"recipients"})
-            if sbody["mode"] not in SEND_MODES:
-                raise PolicyError(f"{pwhere}: send 'mode' must be one of {', '.join(SEND_MODES)}")
-            recips = sbody.get("recipients", [])
-            if not isinstance(recips, list) or not all(isinstance(r, str) for r in recips):
-                raise PolicyError(f"{pwhere}: send 'recipients' must be a list of addresses or *@domain")
-            bad = [r for r in recips if not _RECIPIENT.match(r.strip())]
-            if bad:
-                raise PolicyError(f"{pwhere}: {bad[0]!r} is not an address, *@domain or *")
-            if sbody["mode"] == "allowlist" and not recips:
-                raise PolicyError(f"{pwhere}: send mode 'allowlist' needs at least one entry in 'recipients'")
-            send = SendRules(sbody["mode"], tuple(r.strip() for r in recips))
+            send = _parse_send(pbody["send"], f"{pwhere}, 'send'")
         profiles[pname] = Profile(pname, grants, send)
 
     default = top["default_profile"]
@@ -351,7 +408,6 @@ def load_policy(path: Path | None = None) -> Policy:
         raise PolicyError(f"the policy file cannot be used ({type(exc).__name__})") from None
 
 
-SEND_ORDER = {"draft_only": 0, "confirm": 1, "allowlist": 2}
 
 
 def widenings(old: Policy | None, new: Policy) -> list[str]:
@@ -388,16 +444,28 @@ def widenings(old: Policy | None, new: Policy) -> list[str]:
                 now_pin = new.accounts.get(aname)
                 if was_pin is not None and now_pin is not None and was_pin.uuid != now_pin.uuid:
                     out.append(f"{label}{aname} now means a different account in Mail than before")
-        prev_send = before.send if before is not None else SendRules()
-        if SEND_ORDER[profile.send.mode] > SEND_ORDER[prev_send.mode]:
-            was, now = prev_send.mode.replace("_", " "), profile.send.mode.replace("_", " ")
-            out.append(f"{label}sending changes from {was} to {now}")
-        new_recipients = set(profile.send.recipients) - set(prev_send.recipients)
-        if profile.send.mode == "allowlist" and new_recipients:
-            out.append(f"{label}mail to {', '.join(sorted(new_recipients))} may be sent without asking")
+        out += [label + line for line in _send_wider(before.send if before is not None else SendRules(), profile.send)]
     if old is None or (new.save_folder and new.save_folder != old.save_folder):
         if new.save_folder:
             out.append(f"attachments are saved into {new.save_folder}")
+    return out
+
+
+def _send_wider(old: SendRules, new: SendRules) -> list[str]:
+    """Each way the new send rules leave more to the agent, for any recipient."""
+    out = []
+    if SEND_RANK[new.mode] > SEND_RANK[old.mode]:
+        out.append(f"sending changes from {SEND_LABELS[old.mode]} to {SEND_LABELS[new.mode]}")
+    if new.trusted_mode is not None:
+        raised = []
+        for pattern in new.trusted:
+            # A pattern's option before: the trusted option if the old list had this pattern, else the old default.
+            was = old.trusted_mode if (old.trusted_mode is not None and pattern in old.trusted) else old.mode
+            if SEND_RANK[new.trusted_mode] > SEND_RANK[was]:
+                raised.append(pattern)
+        if raised:
+            what = {"open_in_mail": "opens in Mail", "confirm": "asks you each time", "auto": "is sent without asking"}
+            out.append(f"mail to {', '.join(raised)} {what[new.trusted_mode]}")
     return out
 
 

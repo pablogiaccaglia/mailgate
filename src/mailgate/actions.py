@@ -320,7 +320,7 @@ class Actions:
         # Every send that reached Mail counts, whatever was learnt afterwards (a send whose after-line is missing
         # counts too, because the before-line is written before Mail is asked).
         return self._recent("send", timedelta(hours=1),
-                            lambda o: o is None or str(o).startswith("sent"))
+                            lambda o: o is None or str(o).startswith(("sent", "opened")))
 
     def _declined_recently(self) -> int:
         return sum(self._recent(a, self.DECLINE_WINDOW, lambda o: str(o or "").startswith("not_confirmed"))
@@ -333,7 +333,7 @@ class Actions:
 
     def send(self, draft_handle: str) -> dict:
         rules = self.gate.profile.send
-        if rules.mode == "draft_only":
+        if not rules.sends:
             raise Refused("sending is off under the active policy; the person sends drafts from Mail")
         seen = self.gate.resolve(draft_handle, "send")
         s = seen.summary
@@ -356,8 +356,12 @@ class Actions:
         acct = self._draft_account(s.account)
         sender = acct.addresses[0]
         limit = self.gate.policy.limits["sends_per_hour"]
-        outside = [r for r in recipients if not rules.recipient_allowed(r)]
-        must_ask = rules.mode == "confirm" or bool(outside)
+        mode = rules.mode_for(recipients)
+        if mode == "off":
+            raise Refused("sending to these recipients is off under the active policy; the person sends this draft"
+                          " from Mail")
+        outside = [r for r in recipients if not rules.is_trusted(r)] if rules.trusted_mode is not None else []
+        must_ask = mode == "confirm"
         # One send at a time across every mailgate process, from the cap check until the send is recorded, so
         # parallel calls cannot all pass the cap while a dialog is open.
         scripts.STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -367,8 +371,7 @@ class Actions:
                 raise Refused(f"the policy allows {limit} sends per hour, and that many were sent in the last hour")
             if must_ask:
                 self._check_declines()
-                text = self._send_dialog_text(sender, to, cc, bcc, s.subject, msg.text,
-                                              outside if rules.mode == "allowlist" else [])
+                text = self._send_dialog_text(sender, to, cc, bcc, s.subject, msg.text, outside)
                 choice = self._ask("An AI agent wants to send this email", text, "Send")
                 if choice != "confirm":
                     journal.after(journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
@@ -377,9 +380,25 @@ class Actions:
                                   + "; the draft is still in Drafts")
             newest = self.backend.newest_row()
             change = journal.before("send", self.gate.profile.name, {}, account=s.account, row=s.row,
-                                    recipients=len(recipients), asked=must_ask)
-            self.backend.send_message(s.account, sender, s.subject, msg.text, to, cc, bcc)
-            journal.after(change, "sent")
+                                    recipients=len(recipients), asked=must_ask, mode=mode)
+            if mode == "open_in_mail":
+                self.backend.open_compose(s.account, sender, s.subject, msg.text, to, cc, bcc)
+                journal.after(change, "opened")
+            else:
+                self.backend.send_message(s.account, sender, s.subject, msg.text, to, cc, bcc)
+                journal.after(change, "sent")
+        if mode == "open_in_mail":
+            # The open window now holds the message (Mail saves it as a draft of its own), so the agent's draft goes
+            # to Trash rather than staying as a second copy.
+            note = ("the message is open in a Mail window for the person to review and send; mailgate does not learn"
+                    " whether it is sent")
+            try:
+                self.backend.trash(s.account, s.row)
+            except MailError:
+                note += "; the original draft could not be moved to Trash, so Drafts holds a second copy"
+            self.gate.forget()
+            return {"outcome": "opened in Mail", "from": sender, "recipients": len(recipients), "note": note,
+                    "warning": None}
         note = None
         try:
             self.backend.trash(s.account, s.row)
@@ -398,7 +417,7 @@ class Actions:
         """The dialog text. Header lines are never shortened; only the body is, and the dialog says so."""
         head = []
         if outside:
-            head.append(f"Not on your list of recipients: {', '.join(outside)}\n")
+            head.append(f"Not on your list of trusted recipients: {', '.join(outside)}\n")
         head += [f"From: {sender}", f"To: {', '.join(to) or '-'}"]
         if cc:
             head.append(f"Cc: {', '.join(cc)}")

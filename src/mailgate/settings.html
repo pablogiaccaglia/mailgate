@@ -57,15 +57,26 @@
     <div class="row">
       <label for="send-mode">Agents may send mail</label>
       <select id="send-mode">
-        <option value="draft_only">Never: agents write drafts, you send them from Mail</option>
-        <option value="confirm">After you confirm each email in a dialog</option>
-        <option value="allowlist">To the addresses below without asking; to anyone else after you confirm</option>
+        <option value="off">Never: agents write drafts, you send them from Mail</option>
+        <option value="open_in_mail">Open the email in Mail, and you press Send</option>
+        <option value="confirm">Send after you confirm each email in a dialog</option>
+        <option value="auto">Send without asking</option>
       </select>
     </div>
     <p class="hint">Sending applies only to accounts set to <em>Full</em>.</p>
+    <p class="hint warn" id="auto-warning" hidden>Without asking, an agent misled by an email could send anything it can read to anyone.</p>
     <div id="recipients-box">
-      <label for="recipients">Addresses that need no confirmation, one per line (a whole domain is written *@example.com)</label>
+      <label for="recipients">Trusted recipients, one per line (a whole domain is written *@example.com)</label>
       <textarea id="recipients"></textarea>
+      <div class="row">
+        <label for="trusted-mode">For mail only to trusted recipients</label>
+        <select id="trusted-mode">
+          <option value="auto">Send without asking</option>
+          <option value="confirm">Send after you confirm</option>
+          <option value="open_in_mail">Open the email in Mail</option>
+          <option value="off">Never send</option>
+        </select>
+      </div>
     </div>
   </section>
 
@@ -143,7 +154,8 @@ function render() {
       el("div", {className: "account-head"}, el("span", {className: "account-name", text: acct.name}), select), details));
   }
   document.getElementById("send-mode").value = state.send.mode;
-  document.getElementById("recipients").value = state.send.recipients.join("\n");
+  document.getElementById("recipients").value = state.send.trusted.join("\n");
+  document.getElementById("trusted-mode").value = state.send.trusted_mode;
   document.getElementById("save-folder").value = state.save_folder || "";
   toggleRecipients();
   const tbody = document.getElementById("activity");
@@ -162,7 +174,9 @@ function render() {
 }
 
 function toggleRecipients() {
-  document.getElementById("recipients-box").hidden = document.getElementById("send-mode").value !== "allowlist";
+  const trusted = document.getElementById("recipients").value.trim() !== "";
+  document.getElementById("auto-warning").hidden = !(document.getElementById("send-mode").value === "auto" ||
+    (trusted && document.getElementById("trusted-mode").value === "auto"));
 }
 
 function dirty() {
@@ -187,13 +201,15 @@ function form() {
   return {
     accounts,
     send: {mode: document.getElementById("send-mode").value,
-           recipients: document.getElementById("recipients").value.split("\n").map(s => s.trim()).filter(Boolean)},
+           trusted: document.getElementById("recipients").value.split("\n").map(s => s.trim()).filter(Boolean),
+           trusted_mode: document.getElementById("trusted-mode").value},
     save_folder: document.getElementById("save-folder").value.trim(),
   };
 }
 
 document.getElementById("send-mode").addEventListener("change", () => { toggleRecipients(); dirty(); });
-document.getElementById("recipients").addEventListener("input", dirty);
+document.getElementById("recipients").addEventListener("input", () => { toggleRecipients(); dirty(); });
+document.getElementById("trusted-mode").addEventListener("change", () => { toggleRecipients(); dirty(); });
 document.getElementById("save-folder").addEventListener("input", dirty);
 document.getElementById("save").addEventListener("click", async () => {
   const button = document.getElementById("save");

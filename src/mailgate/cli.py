@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 from . import journal
-from .policy import CAPABILITIES, PRESETS, PolicyError, default_path, load_policy, parse_policy
+from .policy import CAPABILITIES, PRESETS, SEND_LABELS, PolicyError, default_path, load_policy, parse_policy
 from .scripts import STATE_DIR, run_script
 
 PRESET_LABELS = {
@@ -141,9 +141,9 @@ def cmd_setup(args) -> int:
 def print_policy(policy) -> None:
     for profile in policy.profiles.values():
         marker = " (default)" if profile.name == policy.default_profile else ""
-        print(f"\nProfile {profile.name}{marker}: sending is {profile.send.mode.replace('_', ' ')}")
-        if profile.send.recipients:
-            print(f"  send without asking to: {', '.join(profile.send.recipients)}")
+        print(f"\nProfile {profile.name}{marker}: sending is {SEND_LABELS[profile.send.mode]}")
+        if profile.send.trusted_mode is not None:
+            print(f"  for {', '.join(profile.send.trusted)}: {SEND_LABELS[profile.send.trusted_mode]}")
         width = max((len(n) for n in profile.accounts), default=7)
         print(f"  {'Account'.ljust(width)}  Capabilities                                  Mailboxes")
         for name, grant in profile.accounts.items():
@@ -232,6 +232,19 @@ def _desktop_config() -> Path:
     return Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"
 
 
+def send_rows(policy) -> list[tuple[str, str, str]]:
+    """Warn where a profile sends without asking: an agent misled by a message could then mail anything it reads."""
+    rows = []
+    for profile in policy.profiles.values():
+        send = profile.send
+        if send.mode == "auto":
+            rows.append(("warn", "sending", f"profile {profile.name!r} sends without asking, to anyone"))
+        elif send.trusted_mode == "auto":
+            who = "anyone (the trusted list is *)" if "*" in send.trusted else ", ".join(send.trusted)
+            rows.append(("warn", "sending", f"profile {profile.name!r} sends without asking to {who}"))
+    return rows
+
+
 def unknown_mailbox_rows(policy, accounts, list_mailboxes) -> list[tuple[str, str, str]]:
     """Warn about mailbox names in the policy that cover no mailbox Mail lists: a typo, a deleted folder or a name
     from another language hides nothing in an "all except" rule and shows nothing in an "only" rule."""
@@ -257,6 +270,7 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
     try:
         policy = load_policy(policy_path)
         rows.append(("ok", "policy", f"{policy_path} is valid ({len(policy.profiles)} profile(s))"))
+        rows += send_rows(policy)
     except PolicyError as exc:
         policy = None
         rows.append(("fail", "policy", str(exc)))

@@ -227,6 +227,8 @@ def build_server(runtime: Runtime) -> MCPServer:
             "profile": profile.name,
             "accounts": accounts,
             "send_mode": profile.send.mode,
+            "send_trusted": ({"recipients": list(profile.send.trusted), "mode": profile.send.trusted_mode}
+                             if profile.send.trusted_mode is not None else None),
             "problems": ["an account named in the policy is not available in Mail"] if gate.account_problems() else [],
             "limits": dict(runtime.policy.limits),
         }
@@ -340,15 +342,22 @@ def build_server(runtime: Runtime) -> MCPServer:
         return Actions(runtime.gate()).save_attachment(handle, name)
 
     forced = {"anthropic/requiresUserInteraction": True}
+    # Claude Code's own prompt is a second layer under Ask each time. Under Open in Mail the person already acts in
+    # Mail, and Send without asking is chosen so that nothing interrupts, so mail_send carries it only when every
+    # option that can send is Ask each time.
+    send_rules = runtime.policy.profile(runtime.profile_name).send if runtime.policy is not None else None
+    send_meta = forced if send_rules is not None and {m for m in send_rules.modes() if m != "off"} == {"confirm"} \
+        else None
 
     @tool(
         "mail_send",
         "send",
         "Send a draft (a handle from mail_draft, mail_draft_reply, mail_draft_forward or mail_drafts). Depending on"
-        " the owner's policy the person confirms in a dialog first; the answer says whether it was sent and from"
-        " which address. The draft goes to Trash after sending.",
+        " the owner's policy and the recipients, mailgate sends it at once, sends it after the person confirms in a"
+        " dialog, or opens it in a Mail window for the person to send; the answer says which, and from which"
+        " address it was sent. The draft goes to Trash afterwards.",
         ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
-        meta=forced,
+        meta=send_meta,
     )
     def mail_send(draft: str) -> dict:
         return Actions(runtime.gate()).send(draft)

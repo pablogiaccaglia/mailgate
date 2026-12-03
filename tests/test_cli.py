@@ -50,7 +50,7 @@ def test_policy_show_prints_a_table(tmp_path, capsys):
     cli.write_policy(cli.build_policy({"Work": "assistant"}, {"Work": UUID_A}, "confirm", "/tmp/x"), path)
     assert cli.main(["--policy", str(path), "policy", "show"]) == 0
     out = capsys.readouterr().out
-    assert "Profile default (default): sending is draft only" in out
+    assert "Profile default (default): sending is off (drafts only)" in out
     assert "read, save, flag, organize, draft" in out and "all" in out
 
 
@@ -133,3 +133,21 @@ def test_doctor_warns_about_policy_mailboxes_mail_does_not_list():
     })
     rows = unknown_mailbox_rows(policy, ["Work"], lambda account: ["INBOX", "[Gmail]/Spam"])
     assert [r[2] for r in rows] == ["profile 'p', account 'Work': no mailbox in Mail matches 'Junk'"]
+
+
+def test_doctor_warns_where_a_profile_sends_without_asking():
+    from mailgate.cli import send_rows
+    from mailgate.policy import parse_policy
+
+    def policy(send):
+        return parse_policy({
+            "version": 1,
+            "accounts": {"Work": {"uuid": "6F1C2A3B-0000-4000-8000-000000000001", "max": ["read", "send"]}},
+            "default_profile": "p", "profiles": {"p": {"accounts": {"Work": {"capabilities": ["read", "send"]}},
+                                                       "send": send}},
+        })
+
+    assert send_rows(policy({"mode": "confirm"})) == []
+    assert "to anyone" in send_rows(policy({"mode": "auto"}))[0][2]
+    trusted = send_rows(policy({"mode": "confirm", "trusted": {"recipients": ["*"], "mode": "auto"}}))
+    assert "the trusted list is *" in trusted[0][2]
