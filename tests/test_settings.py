@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 
 import pytest
 
@@ -210,3 +211,19 @@ def test_tool_lists_change_when_trusted_recipients_add_sending():
     assert _tool_lists(off) != _tool_lists(trusted)
     assert _tool_lists(pol({"mode": "confirm"})) != _tool_lists(pol({"mode": "auto"}))  # the forced prompt goes
     assert _tool_lists(pol({"mode": "auto"})) == _tool_lists(pol({"mode": "open_in_mail"}))
+
+
+def test_desktop_interpreter_comes_from_the_registered_command(tmp_path):
+    from mailgate.settings import desktop_interpreter
+
+    python = tmp_path / "python3.12"
+    python.write_text("")
+    link = tmp_path / "python3"
+    link.symlink_to(python)
+    command = tmp_path / "mailgate-mcp"
+    command.write_text(f"#!{link}\nimport sys\n")
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"mcpServers": {"mailgate": {"command": str(command), "args": []}}}))
+    assert desktop_interpreter(config) == os.path.realpath(python)
+    config.write_text(json.dumps({"mcpServers": {}}))
+    assert desktop_interpreter(config) is None

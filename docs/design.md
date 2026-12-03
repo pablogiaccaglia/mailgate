@@ -356,8 +356,11 @@ four send options:
 | Send without asking | `auto` | Sends at once, with no window. |
 
 A profile can also name trusted recipients, patterns such as `name@example.com` or `*@example.com`, with an option
-of their own. A draft whose recipients all match the patterns gets the trusted option, and any other draft gets the
-profile's option. A profile can, for example, send to the team without asking and ask for anyone else:
+of their own. Each recipient of a draft gets the trusted option if it matches a pattern and the profile's option
+otherwise, and the draft gets the strictest of its recipients' options, so adding a recipient never loosens how a
+draft is sent. Between two options of equal rank (Open in Mail, Ask each time) the profile's own option wins. A
+profile can, for example, send to the team without asking and ask for anyone else (one outside recipient makes the
+whole draft ask):
 
 ```json
 "send": {"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "auto"}}
@@ -378,7 +381,11 @@ stops asking for a while.
 can read to anyone. The settings page and `mailgate doctor` say so wherever the option is set, a change to it counts
 as widening access (it asks for confirmation before it is saved), and a trusted-recipient list of `*` is reported
 as unrestricted. The options are ranked for that purpose: Off, then Open in Mail and Ask each time (equal, since
-the person acts on every message), then Send without asking.
+the person acts on every message), then Send without asking. Because a draft takes the strictest option of its
+recipients, the rules widen exactly when some single address gets a higher-ranked option, and the widening check
+compares the option before and after for an address matching each pattern of either list and for an address
+matching none. A trusted list can therefore also be stricter than the profile's option, for example "never send"
+to one address under "send without asking"; removing it is a widening.
 
 In Claude Code, `mail_trash` carries `_meta["anthropic/requiresUserInteraction"]: true`, and so does `mail_send`
 when every option the profile uses is Ask each time. A Claude Code run that had `mail_trash` pre-approved was still

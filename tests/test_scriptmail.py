@@ -455,3 +455,14 @@ def test_gmail_all_mail_is_not_offered(runner):
     runner.boxes[("Gmail", "[Gmail]/All Mail")] = [fields(70, "Trashed a moment ago")]
     mail = ScriptMail(runner)
     assert "[Gmail]/All Mail" not in [mb.path for mb in mail.mailboxes("Gmail")]
+
+
+def test_mark_in_a_new_process_uses_the_journaled_mailbox(runner):
+    # mailgate undo runs in a new process with nothing listed; the journal names where the message was.
+    mail = ScriptMail(runner)
+    with pytest.raises(MailError, match="search again"):
+        mail.mark("Work", 77, True, None)
+    mail.mark("Work", 77, True, None, mailbox="HR")
+    assert runner.calls[-1] == ("mark.js", "Work", "HR", "77", "1", "")
+    mail.mark("Gmail", 78, None, False, mailbox="INBOX")
+    assert runner.calls[-1] == ("mark.js", "Gmail", "[Gmail]/All Mail", "78", "", "0")

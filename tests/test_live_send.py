@@ -17,6 +17,10 @@ from mailgate.scriptmail import default_backend
 
 pytestmark = pytest.mark.live_send
 
+# One run sends two emails, opens one window and declines two dialogs; a session runs it on both test accounts and
+# both read paths, so the hourly cap is raised and the pause after three declines is off (both have unit tests).
+LIMITS = {"sends_per_hour": 30}
+
 
 @pytest.fixture(scope="module")
 def ctx():
@@ -24,6 +28,7 @@ def ctx():
     if not account:
         pytest.skip("set MAILGATE_TEST_ACCOUNT")
     os.environ["MAILGATE_ONLY_WRITE_ACCOUNT"] = account
+    allowed, Actions.DECLINES_ALLOWED = Actions.DECLINES_ALLOWED, 1000
     caps = ["read", "draft", "send", "trash"]
     backend = default_backend()  # the scripting path with MAILGATE_READ_PATH=scripts
     policy = parse_policy({
@@ -31,11 +36,13 @@ def ctx():
         "accounts": {account: {"uuid": {a.name: a.uuid for a in backend.accounts()}[account], "max": caps}},
         "default_profile": "live",
         "profiles": {"live": {"accounts": {account: {"capabilities": caps}}, "send": {"mode": "confirm"}}},
+        "limits": LIMITS,
     })
     gate = Gate(policy, backend)
     state = {"backend": backend, "uuid": {a.name: a.uuid for a in backend.accounts()}[account], "caps": caps}
     yield gate, Actions(gate), account, state
     os.environ.pop("MAILGATE_ONLY_WRITE_ACCOUNT", None)
+    Actions.DECLINES_ALLOWED = allowed
 
 
 def test_1_cancel_means_nothing_is_sent(ctx):
@@ -81,6 +88,7 @@ def with_send(account, state, send):
         "accounts": {account: {"uuid": state["uuid"], "max": state["caps"]}},
         "default_profile": "live",
         "profiles": {"live": {"accounts": {account: {"capabilities": state["caps"]}}, "send": send}},
+        "limits": LIMITS,
     })
     return Actions(Gate(policy, state["backend"]))
 

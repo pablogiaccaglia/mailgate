@@ -365,10 +365,15 @@ class ScriptMail:
     def script_mailbox(self, row: int) -> str:
         return self._address(self._entry(row))
 
-    def mark(self, account: str, row: int, read: bool | None, flagged: bool | None) -> None:
+    def mark(self, account: str, row: int, read: bool | None, flagged: bool | None, mailbox: str | None = None) -> None:
         flag = {True: "1", False: "0", None: ""}
-        self._run("mark.js", account, self.script_mailbox(row), str(row), flag[read], flag[flagged],
-                  writes_account=account)
+        if row in self._cache:
+            via = self.script_mailbox(row)
+        elif mailbox:
+            via = self._address(_Entry(None, account, mailbox, ""))  # type: ignore[arg-type]
+        else:
+            raise MailError("the message is not available; search again")
+        self._run("mark.js", account, via, str(row), flag[read], flag[flagged], writes_account=account)
 
     def move(self, account: str, row: int, via: str, target: str) -> None:
         self._run("move.js", account, via, str(row), target, writes_account=account)

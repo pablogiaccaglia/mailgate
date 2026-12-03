@@ -287,7 +287,7 @@ class AppleMail:
         box = lay.boxes[raws[0][2]]
         return self._name(lay.by_uuid[box.account_uuid], box.path)
 
-    def mark(self, account: str, row: int, read: bool | None, flagged: bool | None) -> None:
+    def mark(self, account: str, row: int, read: bool | None, flagged: bool | None, mailbox: str | None = None) -> None:
         flag = {True: "1", False: "0", None: ""}
         run_script("mark.js", account, self.script_mailbox(row), str(row), flag[read], flag[flagged],
                    writes_account=account)

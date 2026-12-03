@@ -151,7 +151,7 @@ class FakeMail:
     def script_mailbox(self, row: int) -> str:
         return self.messages_[row].summary.mailboxes[0]
 
-    def mark(self, account: str, row: int, read, flagged) -> None:
+    def mark(self, account: str, row: int, read, flagged, mailbox=None) -> None:
         self.calls.append(f"mark:{row}")
         m = self.messages_[row]
         m.summary = replace(m.summary, read=m.summary.read if read is None else read,

@@ -101,7 +101,7 @@ class SettingsApp:
 
     def fast_reads(self) -> dict:
         """The programs that need Full Disk Access for the fast read path, and what the last server used."""
-        interpreter = os.path.realpath(sys.executable)
+        interpreter = desktop_interpreter() or os.path.realpath(sys.executable)
         out: dict = {"programs": [
             {"for": "Claude desktop app", "name": os.path.basename(interpreter), "path": interpreter},
             {"for": "Claude Code and Codex in a terminal", "name": "your terminal app (Terminal, Warp, iTerm)",
@@ -202,6 +202,23 @@ class SettingsApp:
         if _tool_lists(old) != _tool_lists(new):
             message += " Restart your agent app so its list of tools matches the new choices."
         return {"saved": True, "message": message, "widened": wider}
+
+
+def desktop_interpreter(config: Path | None = None) -> str | None:
+    """The Python interpreter macOS holds responsible for mailgate under the Claude desktop app: the one in the
+    shebang of the command the app's config registers, with links resolved. None when the app has no mailgate entry
+    or the command is not a Python script."""
+    path = config or Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"
+    try:
+        command = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["mailgate"]["command"]
+        with open(command, "rb") as fh:
+            first = fh.readline(4096).decode("utf-8", "replace").strip()
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not first.startswith("#!"):
+        return None
+    target = first[2:].strip().split()[0] if first[2:].strip() else ""
+    return os.path.realpath(target) if target and "python" in os.path.basename(target) else None
 
 
 def _tool_lists(policy) -> dict | None:

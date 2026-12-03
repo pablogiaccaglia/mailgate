@@ -169,8 +169,9 @@ rule, the account stays out until fast reads are on, and `mail_policy` and `mail
 | `auto` | The draft is sent at once, without asking. An agent misled by an email could then send anything it can read to anyone, so `mailgate doctor` and the settings page point this out. |
 
 `trusted` gives recipients that match its patterns (an address, `*@domain`, or `*` for anyone) an option of their
-own: a draft whose recipients all match gets the trusted `mode`, and any other draft gets the profile's. The example
-above sends to colleagues without asking and asks for anyone else. Policies written with the older modes keep
+own. A draft gets the strictest option among its recipients, so the example above sends to colleagues without
+asking and asks as soon as one recipient is someone else. A trusted list can also be stricter than the profile's
+option, for example to never send to one address. Policies written with the older modes keep
 working: `draft_only` means `off`, and `allowlist` with `recipients` means `confirm` with those recipients trusted
 under `auto`. `sends_per_hour` caps sends and opened windows under every option.
 

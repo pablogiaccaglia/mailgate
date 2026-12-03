@@ -410,9 +410,9 @@ def cmd_log(args) -> int:
 
 
 def cmd_undo(args) -> int:
-    from .applemail import AppleMail
+    from .scriptmail import default_backend
 
-    backend = AppleMail()
+    backend = default_backend()
     done = 0
     for change in journal.changes():
         if done >= args.last:
@@ -426,7 +426,7 @@ def cmd_undo(args) -> int:
             flagged = before.get("flagged") if change.get("flagged") is not None else None
             print(f"Putting back read={read} flagged={flagged} on message {row} in {account}")
             if not args.dry_run:
-                backend.mark(account, row, read, flagged)
+                backend.mark(account, row, read, flagged, mailbox=(before.get("mailboxes") or [None])[0])
                 journal.after(change["change"], "undone", None, undone=True)
             done += 1
         elif change["action"] == "move":
