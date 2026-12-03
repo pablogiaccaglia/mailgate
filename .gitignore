@@ -26,3 +26,4 @@ out/
 # Local scratch
 scratch/
 .DS_Store
+.claude/
