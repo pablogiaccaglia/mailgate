@@ -72,11 +72,11 @@ can write it without extra dependencies. mailgate reads the file again whenever 
           "mailboxes": {"mode": "only", "names": ["INBOX"]}
         }
       },
-      "send": {"mode": "draft_only"}
+      "send": {"mode": "off"}
     },
     "reader": {
       "accounts": {"Work": {"capabilities": ["read"], "mailboxes": {"mode": "only", "names": ["INBOX"]}}},
-      "send": {"mode": "draft_only"}
+      "send": {"mode": "off"}
     }
   },
   "save_folder": "~/Downloads/mailgate",
@@ -178,7 +178,10 @@ of Mail's store.
 Tools never pick a message by its subject or sender. The search, listing and thread tools return a handle for
 each message, and every other tool takes handles as input. A handle is a short string of the form
 `m1-<row>-<gid>`. In it, `row` is the message's row id in Mail's index, the same number scripts see as the
-message `id`, and `gid` is the index's global message id, which every copy of the same RFC message shares.
+message `id`, and `gid` is the index's global message id, which every copy of the same RFC message shares. On the
+scripting path, which has no global id, `gid` is a number derived from the message's RFC `Message-ID` header; it
+serves the same purpose, telling a reused row id apart from the message the handle was made for. Handles from one
+path do not resolve on the other.
 
 The gate resolves a handle again every time it is used. It reads the row, checks that the row's `gid` matches,
 recomputes the message's mailboxes and checks the scope again. A handle the agent invented or edited either
@@ -189,10 +192,30 @@ row returns its new handle instead.
 
 ## Reading Mail
 
-Listing, search and threads read Mail's index database through SQLite in read-only mode. The index is the main
-read path because it is much faster than scripts: on the development Mac, a page of 50 messages from an
-86,525-message inbox takes 0.05 s from the index and 42 s through scripts. mailgate relies on these parts of
-the index layout:
+mailgate has two read paths and picks one when it starts. It reads Mail's index database when it can open it,
+and Mail's scripting otherwise. Both answer the same tools under the same policy, but the scripting path is slower,
+searches less and supports fewer mailbox rules on Gmail, as the sections below explain. `mail_policy` tells the agent
+which path is in use and what that path can search, and `mailgate doctor` tells the owner. Setting the environment
+variable `MAILGATE_READ_PATH=scripts` forces the scripting path, which the live tests use on a Mac where the index is
+readable.
+
+### Why there are two
+
+The index is fast: on the development Mac a page of 50 messages from an 86,525-message inbox takes 0.05 s from the
+index and 42 s through scripts. But `~/Library/Mail` is protected by macOS, and reading it needs Full Disk Access
+for whichever program macOS holds responsible for mailgate. From a terminal that is the terminal app. From the
+Claude desktop app it is the Python interpreter that runs mailgate, because the app starts local servers through a
+helper (`disclaimer`) that hands that responsibility to the server process. Either way the owner has to find an
+unfamiliar item in System Settings and switch it on, and the grant covers far more than mailgate. Mail's scripting
+needs only the Automation consent, which macOS asks for by itself the first time mailgate talks to Mail, with one
+Allow button. That is the same permission the Apple Mail connectors in common use rely on, so the scripting path is
+the one a new installation gets, and the index is an optional speed-up the owner can turn on later
+(`mailgate doctor` and the settings page open the right pane of System Settings and name the item).
+
+### The index path
+
+Listing, search and threads read Mail's index database through SQLite in read-only mode. mailgate relies on these
+parts of the index layout:
 
 | Table | Used for |
 |---|---|
@@ -203,21 +226,47 @@ the index layout:
 | `attachments` | Attachment names per message |
 
 The schema is undocumented and can change between macOS releases. mailgate checks at start that the columns it
-uses exist and refuses to read otherwise, with a message that names the missing column.
+uses exist and refuses to read otherwise, with a message that names the missing column. A message body comes from
+Mail's message file (`.emlx`), and from a script (`content` of the message, addressed directly by id) when the file
+is not on disk.
 
-Reading the index needs Full Disk Access for the app that runs mailgate: the terminal for Claude Code and Codex,
-the Claude app for the Claude desktop app. Setup asks for it, and `mailgate doctor` checks it. mailgate has no
-slower read path for clients without it, because listing a large mailbox through scripts takes tens of seconds
-(42 s for 50 messages of an 86,525-message inbox). Full Disk Access is a broad permission: every other extension
-running inside the same app can read any file too, which the README states where it asks for it.
+### The scripting path
 
-A message body comes from Mail's message file (`.emlx`), and from a script (`content` of the message, addressed
-directly by id) when the file is not on disk.
+Every read is a fixed script that touches one message or one page of a mailbox, addressed by index range
+(`messages 1 thru 50`, newest first), and fetches each field for the whole page in one request. On the
+development Mac such a page costs about a second per field on a 4,183-message inbox once Mail has the mailbox in
+memory, 24 s the first time, and about 42 s on the 86,525-message inbox. The path therefore works within these
+limits:
+
+- **Search scans a window.** A search reads at most the newest 200 messages of each mailbox it covers, page by
+  page, and applies the filters (text in the subject or sender, dates, read and flagged state) to those. With no
+  mailbox named, it covers the inbox of each visible account. Body text is not searched. `mail_policy` states the
+  window, so the agent can name another mailbox or tell the person that a wider search needs the index.
+- **Handles come from listings.** A message found by a listing is remembered for the life of the server process,
+  with the account and mailbox Mail reported it in. A handle that is not in that memory, for example after the
+  client restarted mailgate, does not resolve, and the agent searches again. Scripts never look a message up by an
+  identifier the agent supplied in a mailbox the listing did not report.
+- **Threads are messages with the same subject** (without `Re:` and `Fwd:`) inside the scanned window of the
+  message's mailbox, because scripts have no conversation id.
+- **Mailbox counts** are Mail's own unread counts; totals are left out, because counting a large mailbox through
+  scripts takes tens of seconds.
+
+The visibility rule ([Which messages an agent can see](#which-messages-an-agent-can-see)) needs to know every
+mailbox a message belongs to. Scripts report that exactly for IMAP, iCloud and Exchange accounts, where a message
+is in one mailbox. They cannot report Gmail labels: a message that carries INBOX, Important and a user label is
+reported by Mail's scripting as being in All Mail, whichever mailbox it was listed from (checked on 3 Dec 2026). On
+the scripting path a Gmail account is therefore usable only when its rule hides nothing but Gmail's Spam and Trash,
+which Gmail keeps apart from every other label (none of 199 such messages on the development Mac carried another
+label), and gives no mailbox its own capabilities. Any other rule on a Gmail account leaves that account out on this
+path, and `mail_policy` and `mailgate doctor` say that the rule needs the index. Setup's default rule (hide junk,
+spam and trash) qualifies.
+
+### Bounded scripts
 
 Mail handles script requests one at a time, and a request keeps running inside Mail after the caller stops
 waiting for it. mailgate therefore keeps every script bounded by construction, so each one touches a single
-message or an index range of at most one page. It runs one script at a time, and no script applies an
-open-ended `whose` filter to a mailbox.
+message or an index range of at most one page. It runs one script at a time, and no script applies an open-ended
+`whose` filter to a mailbox.
 
 ## Changing Mail
 
@@ -276,25 +325,47 @@ the person, but mailgate's protection does not depend on them.
 
 Sending has its own rules on top of the `send` capability, because it is the channel a misled agent could use
 to carry data out. `mail_send` only sends a draft that already exists, so the agent first writes the draft,
-which the person can see in Mail, and then asks for it to be sent. The send mode in the policy decides what
-happens next:
+which the person can see in Mail, and then asks for it to be sent. What happens next is set per profile by one of
+four send options:
 
-| Mode | Behaviour |
-|---|---|
-| `draft_only` (default) | No `mail_send` tool. The person opens the draft in Mail and presses Send. |
-| `confirm` | Every send shows a native macOS dialog with the sender, every recipient, the subject and the start of the body. Only an explicit click on Send sends; Cancel, closing the dialog or 120 s without an answer refuse. |
-| `allowlist` | A draft whose recipients all match the policy's `recipients` patterns (`name@example.com`, `*@example.com`) is sent without a dialog; any other draft gets the dialog. |
+| Option | Policy value | What `mail_send` does |
+|---|---|---|
+| Off (default) | `off` | There is no `mail_send` tool. The person opens the draft in Mail and presses Send. |
+| Open in Mail | `open_in_mail` | Opens the draft in a Mail compose window and leaves it there; the person reads it, can change it, and presses Send or closes it. The agent learns only that the window opened. |
+| Ask each time | `confirm` | Shows a native macOS dialog with the sender, every recipient, the subject and the start of the body. Only an explicit click on Send sends; Cancel, closing the dialog or 120 s without an answer refuse. |
+| Send without asking | `auto` | Sends at once, with no window. |
 
-A send goes to at most 20 recipients, and a draft with attachments is refused, because mailgate sends the draft's
-text and would drop them. The dialog never shortens the sender and recipient lines; only the body is shortened, and
-the dialog then says how long the text is. The policy's `sends_per_hour` limit caps the number of sends in every
-mode, counted under a lock held from the check until the send is recorded, so parallel calls cannot pass it
-together. After three declined dialogs (send or Trash) in ten minutes, mailgate stops asking for a while.
+A profile can also name trusted recipients, patterns such as `name@example.com` or `*@example.com`, with an option
+of their own. A draft whose recipients all match the patterns gets the trusted option, and any other draft gets the
+profile's option. A profile can, for example, send to the team without asking and ask for anyone else:
 
-In Claude Code, `mail_send` and `mail_trash` also carry `_meta["anthropic/requiresUserInteraction"]: true`. A
-Claude Code run that had `mail_trash` pre-approved was still refused ("requires permission") before the call
-reached mailgate (checked on 2 Dec 2026). The agent cannot answer that prompt, which makes it a second layer of
-protection; it comes from the client, and the dialog is the layer mailgate controls.
+```json
+"send": {"mode": "confirm", "trusted": {"recipients": ["*@example.com"], "mode": "auto"}}
+```
+
+Policies written before these options keep working: `draft_only` means `off`, and `allowlist` with `recipients`
+means `confirm` with those recipients trusted under `auto`, which is what `allowlist` did. The settings page writes
+the new form.
+
+Some limits hold under every option. A send goes to at most 20 recipients, and a draft with attachments is refused,
+because mailgate sends the draft's text and would drop them. The policy's `sends_per_hour` limit counts every
+`mail_send` that sent or opened a window, under a lock held from the check until the send is recorded, so parallel
+calls cannot pass it together. The dialog never shortens the sender and recipient lines; only the body is shortened,
+and the dialog then says how long the text is. After three declined dialogs (send or Trash) in ten minutes, mailgate
+stops asking for a while.
+
+**Send without asking** removes the person from the loop, so an agent misled by a message could mail anything it
+can read to anyone. The settings page and `mailgate doctor` say so wherever the option is set, a change to it counts
+as widening access (it asks for confirmation before it is saved), and a trusted-recipient list of `*` is reported
+as unrestricted. The options are ranked for that purpose: Off, then Open in Mail and Ask each time (equal, since
+the person acts on every message), then Send without asking.
+
+In Claude Code, `mail_trash` carries `_meta["anthropic/requiresUserInteraction"]: true`, and so does `mail_send`
+when every option the profile uses is Ask each time. A Claude Code run that had `mail_trash` pre-approved was still
+stopped for the person's answer before the call reached mailgate (checked on 2 Dec 2026). The agent cannot answer
+that prompt, which makes it a second layer of protection under Ask each time. `mail_send` goes without it under
+Open in Mail, where the person already acts in Mail, and under Send without asking, which the owner chose so that
+nothing interrupts.
 
 ## What mail content looks like to the agent
 
@@ -325,6 +396,6 @@ changes. Sends cannot be undone and are only logged.
 
 | Client | Plugin-style gateway (first version) | With the signed helper (later) |
 |---|---|---|
-| Claude desktop app | Tiers, scope, send rules and confirmation are enforced, because the agent has no shell. The Mail consent belongs to the Claude app, so another installed extension that runs scripts would share it, and a computer-use tool allowed to control Mail could click in it. | Same, and the consent belongs to the helper only. |
+| Claude desktop app | Tiers, scope, send rules and confirmation are enforced, because the agent has no shell. The Mail consent (and Full Disk Access, if given) belongs to the Python interpreter that runs mailgate, so another program run by the same interpreter would share it, and a computer-use tool allowed to control Mail could click in it. | Same, and the consent belongs to the helper only. |
 | Claude Code, Codex | Forbidden tools are absent and scope is enforced inside the gateway, which stops mistakes. An agent misled by a message can still run its own `osascript`, edit the policy file or read the mail files, because the terminal holds the Mail consent and often Full Disk Access. | Scripts from the terminal are refused once the terminal's Mail consent is removed, and the policy lives with the helper. Reading mail files through Full Disk Access and clicking through computer-use tools stay open until those permissions are removed too. |
 | ChatGPT | Not supported: ChatGPT reaches only remote servers. | Depends on a test of OpenAI's tunnel. |
