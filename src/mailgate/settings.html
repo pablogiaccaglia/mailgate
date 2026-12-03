@@ -164,10 +164,10 @@
   </section>
 
   <section aria-labelledby="h-speed">
-    <h2 id="h-speed">Speed</h2>
+    <h2 id="h-speed">Full Disk Access</h2>
     <div class="group">
       <div class="stack">
-        <p style="margin:0">By default mailgate reads your mail through Mail's scripting, which needs only the permission macOS asked you for the first time. It can read Mail's own index instead, which is much faster on large mailboxes, when macOS gives the program that runs mailgate Full Disk Access.</p>
+        <p style="margin:0">mailgate reads Mail's own index of messages, which macOS protects, so the program that runs mailgate needs Full Disk Access. Without it, mailgate falls back to Mail's scripting, which is slow on large mailboxes and searches only recent mail.</p>
         <p class="note">In System Settings, under Privacy &amp; Security, Full Disk Access, switch on:</p>
       </div>
       <div id="programs"></div>
@@ -350,7 +350,7 @@ function renderSpeed() {
     const index = last.read_path === "index";
     document.getElementById("last-dot").className = "dot" + (index ? " fast" : "");
     document.getElementById("last-text").textContent = "Last time an agent used mailgate it read through " +
-      (index ? "Mail's index (fast)." : "Mail's scripting (slower).");
+      (index ? "Mail's index: Full Disk Access is on." : "Mail's scripting: Full Disk Access is off for that program.");
   }
 }
 

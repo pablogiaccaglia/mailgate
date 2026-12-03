@@ -151,3 +151,16 @@ def test_doctor_warns_where_a_profile_sends_without_asking():
     assert "to anyone" in send_rows(policy({"mode": "auto"}))[0][2]
     trusted = send_rows(policy({"mode": "confirm", "trusted": {"recipients": ["*"], "mode": "auto"}}))
     assert "the trusted list is *" in trusted[0][2]
+
+
+def test_access_names_the_programs_without_opening_settings(monkeypatch, capsys):
+    from mailgate import cli
+
+    opened = []
+    monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: opened.append(a))
+    monkeypatch.setattr("mailgate.settings.desktop_interpreter", lambda: "/opt/example/bin/python3.12")
+    monkeypatch.setenv("TERM_PROGRAM", "Apple_Terminal")
+    assert cli.main(["access", "--no-open"]) == 0
+    out = capsys.readouterr().out
+    assert "python3.12" in out and "Terminal" in out and not opened
+    assert cli.main(["access"]) == 0 and opened

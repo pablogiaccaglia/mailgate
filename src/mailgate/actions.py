@@ -134,7 +134,7 @@ class Actions:
             self.backend.move(account, s.row, self.backend.script_mailbox(s.row), target)
             if labels_unseen:
                 outcome = (f"Mail was asked to add the label {target!r}; on Gmail the message keeps {source!r} as well,"
-                           " and without fast reads mailgate cannot see labels to confirm it")
+                           " and without Full Disk Access mailgate cannot see labels to confirm it")
                 journal.after(change, "label_added_unconfirmed", state(s))
                 results.append({"handle": seen.handle, "new_handle": seen.handle, "mailboxes": None,
                                 "outcome": outcome})

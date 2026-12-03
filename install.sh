@@ -41,11 +41,14 @@ chmod +x "$LAUNCHER"
 echo "To change these choices later, double-click 'mailgate Settings' in your Applications folder (in your home folder)."
 
 echo
-echo "Step 3 of 3: check."
+echo "Step 3 of 3: give Full Disk Access, then check."
+mailgate access || true
+echo
+echo "Switch those items on in the System Settings pane that just opened, then press Return here."
+read -r _ < /dev/tty || true
 mailgate doctor || true
 cat <<'MSG'
 
 The first time an agent uses mailgate, macOS asks whether the program that runs it may control Mail: answer
-Allow. That is the only permission mailgate needs. Reads are faster when that program also has Full Disk
-Access; the settings page ('mailgate Settings') shows which program to switch on, if you want it.
+Allow. Restart the Claude app if it was open, so that it picks up mailgate.
 MSG

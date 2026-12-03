@@ -246,8 +246,8 @@ def test_plain_problems_tell_label_rules_apart():
 
     labels = "account 'X' is left out: its mailbox rule depends on Gmail labels, which mailgate can honour only ..."
     assert _plain_problems([labels]) == [
-        "an account in the policy is left out because its mailbox rule needs fast reads, which the mailbox owner can"
-        " turn on"]
+        "an account in the policy is left out because its mailbox rule needs Full Disk Access, which the mailbox"
+        " owner can turn on"]
     missing = _plain_problems(["account 'Y' is not in Mail"])
     assert missing == ["an account named in the policy is not available in Mail"]
     assert _plain_problems([]) == []

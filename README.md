@@ -59,16 +59,16 @@ Someone comfortable with a terminal runs the installer once, as described in
 1. **Choose what agents may do.** For each Mail account, the installer asks you to pick one of five choices: not
    visible, read only, read and write drafts, assistant (read, mark, organise, draft and save attachments), or full
    (everything in assistant, plus sending and moving to Trash, each after your confirmation).
-2. **Allow Mail control once.** The first time an agent uses mailgate, macOS asks whether the program that runs it
-   may control Mail. Click Allow. This is the only permission mailgate needs.
-3. **Change the choices later** by double-clicking **mailgate Settings** in the Applications folder of your home
+2. **Give Full Disk Access.** mailgate reads Mail's own index of messages, which macOS protects. The installer
+   names the program to switch on and opens the Full Disk Access pane of System Settings (Privacy & Security). For
+   the Claude desktop app the program is the Python interpreter that runs mailgate, usually `python3.12`; for Claude
+   Code and Codex it is your terminal app. `mailgate access`, and the settings page, show the same list later.
+3. **Allow Mail control once.** The first time an agent uses mailgate, macOS asks whether that program may control
+   Mail. Click Allow.
+4. **Change the choices later** by double-clicking **mailgate Settings** in the Applications folder of your home
    folder. A page opens in the browser showing each account with its mailboxes as checkboxes, the sending options,
-   the recent agent activity and the optional speed-up described in step 4. A change that gives agents more access
-   asks you to confirm it before it is saved. Restart the agent app afterwards so that it sees the new tools.
-4. **Turn on fast reads, if you want them.** Without further permissions mailgate reads through Mail's scripting,
-   which takes seconds per page of messages (minutes on a very large inbox) and searches only recent mail. With Full Disk Access it reads Mail's own
-   index instead, in a fraction of a second and across all mail. The settings page names the program to switch on
-   and opens the right pane of System Settings.
+   the recent agent activity and the Full Disk Access status. A change that gives agents more access asks you to
+   confirm it before it is saved. Restart the agent app afterwards so that it sees the new tools.
 
 ## Getting started from a terminal
 
@@ -155,9 +155,9 @@ Gmail stores each message once and shows folders as labels, so mailgate works ou
 belongs to in a fixed order. A message belongs to its INBOX and user labels. If it has neither, it belongs to
 Gmail's own labels (Important, Starred, Sent, Spam, Trash, Drafts). If it has no label at all, it belongs to All
 Mail. As a result, Gmail's Important label does not hide inbox mail, and hiding a user label hides every message that
-carries it. Mail's scripting cannot see labels, so without fast reads a Gmail account is available only when its
+carries it. Mail's scripting cannot see labels, so on the scripting fallback a Gmail account is available only when its
 rule hides nothing but Spam and Trash (the default) and gives no mailbox capabilities of its own; with any other
-rule, the account stays out until fast reads are on, and `mail_policy` and `mailgate doctor` say so.
+rule, the account stays out until Full Disk Access is on, and `mail_policy` and `mailgate doctor` say so.
 
 **Sending.** The `send` mode sets how agents send mail on accounts whose capabilities include `send`:
 
@@ -196,13 +196,13 @@ tool selects a message by its subject.
 
 ## How it works
 
-mailgate reads Mail in one of two ways. With only the permission to control Mail, it asks Mail's scripting for one
-page of 50 messages at a time, newest first. On the development Mac a page took about 10 s on a 4,183-message
-inbox and two to three minutes on an 86,525-message one. A search there covers the newest 200 messages of each mailbox it looks at, by subject
-and sender. When the program running mailgate also has Full Disk Access, mailgate reads Mail's own index of messages
-instead (`~/Library/Mail/V10/MailData/Envelope Index`, opened read-only) and Mail's message files for bodies: the
-same page takes 0.05 s, and a search covers all mail, body text included. mailgate picks the index when it can open
-it. Every change goes through a fixed script that ships with mailgate and receives its values as arguments, so no
+mailgate reads Mail's own index of messages (`~/Library/Mail/V10/MailData/Envelope Index`, opened read-only) for
+lists and searches, and Mail's message files for bodies. A page of 50 messages from an 86,525-message inbox takes
+0.05 s, and a search covers all mail, body text included. When the program running mailgate lacks Full Disk Access,
+mailgate falls back to Mail's scripting, which needs only the permission to control Mail: it reads one page at a
+time, newest first, and a search covers the newest 200 messages of each mailbox it looks at, by subject and sender.
+On the development Mac such a page took about 10 s on a 4,183-message inbox and two to three minutes on the
+86,525-message one, so the fallback suits small accounts only. Every change goes through a fixed script that ships with mailgate and receives its values as arguments, so no
 text from an agent or an email can become code. A journal records the state before each change, so marks and moves
 can be put back.
 
@@ -220,9 +220,10 @@ agent app to restart, because the app keeps the tool list it received when it st
   draft like that has to be sent from Mail.
 - **Sent text is the text the dialog shows.** mailgate sends the draft's plain text with invisible characters
   removed, so joined emoji and the zero-width joiners some scripts need lose those characters.
-- **Without fast reads, search is narrow and slow.** It covers the newest 200 messages of each mailbox searched, not
-  body text, and a Gmail account works only with the default rule (see [The policy](#the-policy)). Fast reads need
-  Full Disk Access for the program that runs mailgate, which is a broad permission.
+- **Full Disk Access is a broad permission.** It covers far more than Mail, and every other program run by the same
+  interpreter or terminal shares it. Without it, the scripting fallback searches only the newest 200 messages of
+  each mailbox, not body text, and a Gmail account works only with the default rule (see
+  [The policy](#the-policy)).
 - **Mail's index is undocumented.** At start, mailgate checks that every column it uses exists, and it stops with a
   clear message if a macOS update has changed them.
 

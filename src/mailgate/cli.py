@@ -292,10 +292,10 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
         from .index import IndexReader
 
         IndexReader()
-        rows.append(("ok", "fast reads", "Mail's index is readable from this program, so agents run from it read fast"))
+        rows.append(("ok", "Full Disk Access", "Mail's index is readable from this program"))
     except Exception:  # noqa: BLE001 - the scripting path needs no index
-        rows.append(("warn", "fast reads", "agents run from this program read through Mail's scripting, which is"
-                     " slower; 'mailgate settings' shows how to turn on fast reads (Full Disk Access)"))
+        rows.append(("fail", "Full Disk Access", "this program cannot read Mail's index, so agents run from it fall"
+                     " back to Mail's scripting, slow on large mailboxes; run 'mailgate access'"))
     controllers = _tcc_mail_controllers()
     if controllers is None:
         rows.append(("warn", "Mail automation", "cannot read macOS's privacy records (needs Full Disk Access)"))
@@ -389,9 +389,9 @@ def cmd_install(args) -> int:
             return 0
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2) + "\n")
-        print("Restart the Claude app to load it. The first time an agent uses mailgate, macOS asks whether"
-              f" {Path(os.path.realpath(sys.executable)).name} may control Mail: answer Allow. For faster reads, see"
-              " 'mailgate settings'.")
+        print("Restart the Claude app to load it. Then give Full Disk Access to the program macOS checks for it"
+              " ('mailgate access' names it and opens the pane). The first time an agent uses mailgate, macOS asks"
+              " whether that program may control Mail: answer Allow.")
         return 0
     return 1
 
@@ -441,6 +441,33 @@ def cmd_undo(args) -> int:
     return 0
 
 
+def access_programs() -> list[tuple[str, str]]:
+    """(who it is for, what to switch on in Full Disk Access) for the agent apps on this Mac."""
+    from .settings import desktop_interpreter
+
+    out = []
+    interpreter = desktop_interpreter()
+    if interpreter:
+        out.append(("the Claude desktop app", f"{Path(interpreter).name}  ({interpreter})"))
+    terminal = {"WarpTerminal": "Warp", "Apple_Terminal": "Terminal", "iTerm.app": "iTerm"}.get(
+        os.environ.get("TERM_PROGRAM", ""), "the terminal app you run them in")
+    out.append(("Claude Code and Codex", terminal))
+    return out
+
+
+def cmd_access(args) -> int:
+    print("mailgate reads Mail's own index of messages, which macOS protects: the program that runs mailgate needs")
+    print("Full Disk Access. In System Settings, Privacy & Security, Full Disk Access, switch on:")
+    for who, what in access_programs():
+        print(f"  for {who}: {what}")
+    print("Use the + button if an item is not in the list. Without it, mailgate falls back to Mail's scripting,")
+    print("which is slow on large mailboxes and searches only recent mail.")
+    if not args.no_open:
+        subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"],
+                       check=False)
+    return 0
+
+
 def cmd_settings(args) -> int:
     import time
 
@@ -486,6 +513,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--replace", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="print what would change and change nothing")
     p.set_defaults(fn=cmd_install)
+
+    p = sub.add_parser("access", help="say which programs need Full Disk Access and open that settings pane")
+    p.add_argument("--no-open", action="store_true", help="only print, do not open System Settings")
+    p.set_defaults(fn=cmd_access)
 
     p = sub.add_parser("settings", help="open the settings page in the browser")
     p.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")

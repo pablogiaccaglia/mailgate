@@ -387,7 +387,7 @@ def build_server(runtime: Runtime) -> MCPServer:
 SEARCH_COVERS = {
     "index": "every visible message, including body text",
     "scripts": "the newest 200 messages of each mailbox searched (the inbox of each account unless a mailbox is"
-               " named), by subject and sender only; the mailbox owner can turn on fast reads for full search",
+               " named), by subject and sender only; the mailbox owner can give Full Disk Access for full search",
 }
 
 
@@ -396,7 +396,7 @@ def _plain_problems(problems: list[str]) -> list[str]:
     'mailgate doctor')."""
     out = []
     if any("Gmail labels" in p for p in problems):
-        out.append("an account in the policy is left out because its mailbox rule needs fast reads, which the"
+        out.append("an account in the policy is left out because its mailbox rule needs Full Disk Access, which the"
                    " mailbox owner can turn on")
     if any("Gmail labels" not in p for p in problems):
         out.append("an account named in the policy is not available in Mail")

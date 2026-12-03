@@ -209,9 +209,13 @@ Claude desktop app it is the Python interpreter that runs mailgate, because the 
 helper (`disclaimer`) that hands that responsibility to the server process. Either way the owner has to find an
 unfamiliar item in System Settings and switch it on, and the grant covers far more than mailgate. Mail's scripting
 needs only the Automation consent, which macOS asks for by itself the first time mailgate talks to Mail, with one
-Allow button. That is the same permission the Apple Mail connectors in common use rely on, so the scripting path is
-the one a new installation gets, and the index is an optional speed-up the owner can turn on later
-(`mailgate doctor` and the settings page open the right pane of System Settings and name the item).
+Allow button. That is the same permission the Apple Mail connectors in common use rely on, but on a large mailbox
+the scripting path is too slow to use: a page took two to three minutes on the 86,525-message inbox, with single
+requests varying between 2 s and 71 s. Full Disk Access is therefore a setup step: the installer runs
+`mailgate access`, which names the program macOS checks (for the desktop app, the interpreter in the shebang of the
+registered `mailgate-mcp`, links resolved) and opens the Full Disk Access pane, and `mailgate doctor` reports a
+missing grant as a failure. The scripting path is the fallback for a program that lacks the grant, and it suits
+small accounts.
 
 ### The index path
 
