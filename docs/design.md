@@ -202,7 +202,8 @@ readable.
 ### Why there are two
 
 The index is fast: on the development Mac a page of 50 messages from an 86,525-message inbox takes 0.05 s from the
-index and 42 s through scripts. But `~/Library/Mail` is protected by macOS, and reading it needs Full Disk Access
+index and, through scripts, between 42 s (one field per message, step 0.2 on 2 Dec 2026) and 135-196 s (the eight
+fields a listing needs, 3 Dec 2026). But `~/Library/Mail` is protected by macOS, and reading it needs Full Disk Access
 for whichever program macOS holds responsible for mailgate. From a terminal that is the terminal app. From the
 Claude desktop app it is the Python interpreter that runs mailgate, because the app starts local servers through a
 helper (`disclaimer`) that hands that responsibility to the server process. Either way the owner has to find an
@@ -233,10 +234,13 @@ is not on disk.
 ### The scripting path
 
 Every read is a fixed script that touches one message or one page of a mailbox, addressed by index range
-(`messages 1 thru 50`, newest first), and fetches each field for the whole page in one request. On the
-development Mac such a page costs about a second per field on a 4,183-message inbox once Mail has the mailbox in
-memory, 24 s the first time, and about 42 s on the 86,525-message inbox. The path therefore works within these
-limits:
+(`messages 1 thru 50`, newest first), and fetches each field for the whole page in one request; a listing needs
+eight fields (id, Message-ID, subject, sender, date, read and flagged state, attachments), so eight requests. On the
+development Mac, measured on 3 Dec 2026, such a page took about 10 s on a 4,183-message IMAP inbox, under 1 s on a
+65-message iCloud inbox, and 135-196 s on the 86,525-message Gmail inbox, where each request cost 15-20 s whatever
+the field. Why the large inbox costs so much more per request than the 42 s single-field reading of step 0.2
+suggested is not established; candidates are the load Mail was under and the size of the range resolved per
+request. The path therefore works within these limits:
 
 - **Search scans a window.** A search reads at most the newest 200 messages of each mailbox it covers, page by
   page, and applies the filters (text in the subject or sender, dates, read and flagged state) to those. With no
@@ -277,10 +281,24 @@ script text, a subject or an address cannot turn into code. A script addresses o
 and id. For Gmail the mailbox is All Mail, because addressing a Gmail message through INBOX makes Mail resolve
 the whole inbox.
 
-After a change the backend reads the index again, for up to 30 seconds, and reports what actually happened. This
+After a change the backend reads the message again, for up to 30 seconds, and reports what actually happened. This
 matters on Gmail, where a scripted move adds the target label and keeps the source label (seen three times on 2 Dec
 2026); Mail's scripting cannot remove a Gmail label without moving the message to Trash, so `mail_move` says so
 and leaves the removal to the person.
+
+The scripting path checks changes with what scripts can see:
+
+- **Moves on IMAP servers.** The server gives the moved message a new id in its new mailbox. The index path finds it
+  through the global id; the scripting path looks for the same `Message-ID` in the newest 200 messages of the
+  mailboxes this server process last moved messages into, all of which the gate let the move target, so all visible.
+- **Moves on Gmail.** The added label cannot be seen, so `mail_move` says that Mail was asked to add it, that the
+  message keeps its source label, and that confirming it needs fast reads. The handle stays valid, and there is no
+  30-second wait.
+- **New drafts.** A draft is recognised by its subject and by an id larger than every message already in the
+  account's Drafts, read from the newest page of Drafts just before saving.
+- **Sent copies.** The index path reads the sent copy to report the address Mail really sent from. Without the index
+  that lookup would scan the inbox, where the copy is not, for its whole wait, so it is skipped and the reply names
+  the address mailgate asked Mail to use.
 
 Drafts and sends are composed in a visible window that shows for about a second: a hidden compose window did not
 save drafts on an IMAP account, and Mail cannot close a hidden one, so each stayed open until Mail quit. A move into

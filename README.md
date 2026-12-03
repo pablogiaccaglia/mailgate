@@ -66,7 +66,7 @@ Someone comfortable with a terminal runs the installer once, as described in
    the recent agent activity and the optional speed-up described in step 4. A change that gives agents more access
    asks you to confirm it before it is saved. Restart the agent app afterwards so that it sees the new tools.
 4. **Turn on fast reads, if you want them.** Without further permissions mailgate reads through Mail's scripting,
-   which takes seconds per page of messages and searches only recent mail. With Full Disk Access it reads Mail's own
+   which takes seconds per page of messages (minutes on a very large inbox) and searches only recent mail. With Full Disk Access it reads Mail's own
    index instead, in a fraction of a second and across all mail. The settings page names the program to switch on
    and opens the right pane of System Settings.
 
@@ -196,8 +196,8 @@ tool selects a message by its subject.
 ## How it works
 
 mailgate reads Mail in one of two ways. With only the permission to control Mail, it asks Mail's scripting for one
-page of messages at a time, newest first: about a second per page field on a mailbox of a few thousand messages, and
-up to 40 s on one of 86,525. A search there covers the newest 200 messages of each mailbox it looks at, by subject
+page of 50 messages at a time, newest first. On the development Mac a page took about 10 s on a 4,183-message
+inbox and two to three minutes on an 86,525-message one. A search there covers the newest 200 messages of each mailbox it looks at, by subject
 and sender. When the program running mailgate also has Full Disk Access, mailgate reads Mail's own index of messages
 instead (`~/Library/Mail/V10/MailData/Envelope Index`, opened read-only) and Mail's message files for bodies: the
 same page takes 0.05 s, and a search covers all mail, body text included. mailgate picks the index when it can open
