@@ -236,6 +236,36 @@ def _desktop_config() -> Path:
     return Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"
 
 
+def _desktop_extensions() -> Path:
+    return Path.home() / "Library/Application Support/Claude/Claude Extensions"
+
+
+def desktop_app_rows() -> list[tuple[str, str, str]]:
+    """The doctor row for the Claude desktop app: mailgate can reach it as an extension, through the config file, or
+    both (then the app runs two servers with the same tools)."""
+    from .settings import desktop_extension_dir
+
+    config = _desktop_config()
+    extension = desktop_extension_dir(_desktop_extensions()) is not None
+    if not config.exists() and not extension:
+        return []
+    registered = False
+    if config.exists():
+        try:
+            registered = "mailgate" in json.loads(config.read_text()).get("mcpServers", {})
+        except (json.JSONDecodeError, AttributeError):
+            pass
+    name = "Claude desktop app"
+    if extension and registered:
+        return [("warn", name, "mailgate is both installed as an extension and registered in"
+                 " claude_desktop_config.json, so the app runs two servers with the same tools; remove one")]
+    if extension:
+        return [("ok", name, "mailgate is installed as an extension")]
+    if registered:
+        return [("ok", name, "mailgate is registered")]
+    return [("warn", name, "mailgate is not registered")]
+
+
 def send_rows(policy) -> list[tuple[str, str, str]]:
     """Warn where a profile sends without asking: an agent misled by a message could then mail anything it reads."""
     rows = []
@@ -370,14 +400,7 @@ def doctor_report(policy_path: Path) -> list[tuple[str, str, str]]:
                      "mailgate is registered" if "[mcp_servers.mailgate]" in text else "mailgate is not registered"))
     rows.append(("ok" if scope else "warn", "Claude Code",
                  f"mailgate is registered ({scope})" if scope else "mailgate is not registered for this folder"))
-    desktop = _desktop_config()
-    if desktop.exists():
-        try:
-            servers = json.loads(desktop.read_text()).get("mcpServers", {})
-        except json.JSONDecodeError:
-            servers = {}
-        rows.append(("ok" if "mailgate" in servers else "warn", "Claude desktop app",
-                     "mailgate is registered" if "mailgate" in servers else "mailgate is not registered"))
+    rows += desktop_app_rows()
     return rows
 
 
@@ -423,6 +446,12 @@ def cmd_install(args) -> int:
             fh.write(("\n" if text and not text.endswith("\n\n") else "") + block)
         return 0
     if args.client == "claude-desktop":
+        from .settings import desktop_extension_dir
+
+        if desktop_extension_dir(_desktop_extensions()) is not None and not args.replace:
+            print("mailgate is already installed as an extension in the Claude desktop app; pass --replace to"
+                  " register it in the config file as well.")
+            return 0
         path = Path(args.config) if args.config else _desktop_config()
         data = json.loads(path.read_text()) if path.exists() else {}
         servers = data.setdefault("mcpServers", {})
@@ -498,12 +527,16 @@ def cmd_undo(args) -> int:
 
 def access_programs() -> list[tuple[str, str]]:
     """(who it is for, what to switch on in Full Disk Access) for the agent apps on this Mac."""
-    from .settings import desktop_interpreter
+    from .settings import desktop_extension_dir, desktop_interpreter
 
     out = []
-    interpreter = desktop_interpreter()
+    interpreter = desktop_interpreter(extensions=_desktop_extensions())
     if interpreter:
         out.append(("the Claude desktop app", f"{Path(interpreter).name}  ({interpreter})"))
+    elif desktop_extension_dir(_desktop_extensions()) is not None:
+        out.append(("the Claude desktop app", "the Python interpreter of the mailgate extension, which does not exist"
+                    " yet: open the Claude app once so it finishes installing the extension, then run"
+                    " 'mailgate access' again"))
     elif _desktop_config().exists():
         out.append(("the Claude desktop app", "the Python interpreter that runs mailgate; run"
                     " 'mailgate install claude-desktop' first, then 'mailgate access' again names it"))

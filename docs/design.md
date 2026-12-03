@@ -38,6 +38,7 @@ takes in, what it produces and what it does.
 | `confirm` | a summary of the action | yes or no | Show a native macOS dialog; a timeout counts as no. |
 | `audit`, `journal` | decisions and changes | lines in two files | Log every call; record the state before every change so it can be undone. |
 | `server` | the policy and the profile name | the MCP tool list | Register only the tools the profile can use, wrap each one so expected errors become readable refusals, and write the audit line of every call. |
+| `disclaim` | the server's own arguments | a second server process | For the desktop extension only: start the server again with responsibility disclaimed, so macOS checks mailgate's Python instead of `uv` (see [Why there are two](#why-there-are-two)). |
 
 ## Policy
 
@@ -206,14 +207,25 @@ index and, through scripts, between 42 s (one field per message, step 0.2 on 2 D
 fields a listing needs, 3 Dec 2026). But `~/Library/Mail` is protected by macOS, and reading it needs Full Disk Access
 for whichever program macOS holds responsible for mailgate. From a terminal that is the terminal app. From the
 Claude desktop app it is the Python interpreter that runs mailgate, because the app starts local servers through a
-helper (`disclaimer`) that hands that responsibility to the server process. Either way the owner has to find an
+helper (`disclaimer`) that hands that responsibility to the server process. The desktop extension (a `.mcpb` file of
+type `uv`, built by `tools/build_mcpb.py` from `extension/manifest.json`) is started differently: the app runs
+`uv run --directory <extension folder> mailgate-mcp` through the same helper, so macOS holds `uv` responsible. A grant
+on `uv` would cover every `uv` extension in the app, and its path changes whenever `uv` is updated. The manifest
+therefore sets `MAILGATE_DISCLAIM=1`, and the server then starts itself again with responsibility disclaimed
+(`src/mailgate/disclaim.py`, through `responsibility_spawnattrs_setdisclaim`, the call the app's own helper uses).
+The first process only waits and passes signals on, and macOS checks the Python of the extension's environment, a
+copy the app downloads under `~/Library/Application Support/Claude/uv-runtime/python/`. On the development Mac on
+3 December 2026, that Python read the index and received the Mail control consent once it was granted, while `uv`
+started the same way was refused. If the disclaimed start fails, the server carries on in the first process, where
+it falls back to the scripting path. The grant lapses when the app installs a newer Python for the extension, and
+doctor and the agent's notice then report the scripting fallback. Either way the owner has to find an
 unfamiliar item in System Settings and switch it on, and the grant covers far more than mailgate. Mail's scripting
 needs only the Automation consent, which macOS asks for by itself the first time mailgate talks to Mail, with one
 Allow button. That is the same permission the Apple Mail connectors in common use rely on, but on a large mailbox
 the scripting path is too slow to use: a page took two to three minutes on the 86,525-message inbox, with single
 requests varying between 2 s and 71 s. Full Disk Access is therefore a setup step: the installer runs
 `mailgate access`, which names the program macOS checks (for the desktop app, the interpreter in the shebang of the
-registered `mailgate-mcp`, links resolved) and opens the Full Disk Access pane. `mailgate doctor` checks the
+registered `mailgate-mcp`, links resolved, or the Python of the installed extension's environment) and opens the Full Disk Access pane. `mailgate doctor` checks the
 terminal it runs in, and reports a missing grant there as a failure when Claude Code or Codex is registered, since
 they run under that terminal. Every server notes which read path it used and which program ran it
 (`~/.local/state/mailgate/read_path.json`, one entry per program), so doctor also names an agent app whose program

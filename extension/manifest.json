@@ -1,0 +1,32 @@
+{
+  "manifest_version": "0.4",
+  "name": "mailgate",
+  "display_name": "mailgate",
+  "version": "0.0.0",
+  "description": "Policy-limited access to Apple Mail for AI agents",
+  "long_description": "mailgate gives an AI agent only the access to Apple Mail that the owner's policy file allows. The policy is written with the mailgate settings page or with 'mailgate setup' (see the README).",
+  "author": {"name": "Pablo Giaccaglia"},
+  "repository": {"type": "git", "url": "https://github.com/pablogiaccaglia/mailgate"},
+  "homepage": "https://github.com/pablogiaccaglia/mailgate",
+  "server": {
+    "type": "uv",
+    "entry_point": "src/mailgate/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "mailgate-mcp"],
+      "env": {"MAILGATE_PROFILE": "${user_config.profile}", "MAILGATE_DISCLAIM": "1"}
+    }
+  },
+  "user_config": {
+    "profile": {
+      "type": "string",
+      "title": "Policy profile",
+      "description": "Name of the profile in the mailgate policy file. Leave it empty to use the default profile.",
+      "required": false,
+      "default": ""
+    }
+  },
+  "compatibility": {"platforms": ["darwin"], "runtimes": {"python": ">=3.12"}},
+  "keywords": ["mail", "apple mail", "policy"],
+  "license": "MIT"
+}

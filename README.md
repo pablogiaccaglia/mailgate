@@ -61,8 +61,9 @@ Someone comfortable with a terminal runs the installer once, as described in
    (everything in assistant, plus sending and moving to Trash, each after your confirmation).
 2. **Give Full Disk Access.** mailgate reads Mail's own index of messages, which macOS protects. The installer
    names the program to switch on and opens the Full Disk Access pane of System Settings (Privacy & Security). For
-   the Claude desktop app the program is the Python interpreter that runs mailgate, usually `python3.12`; for Claude
-   Code and Codex it is your terminal app. `mailgate access`, and the settings page, show the same list later.
+   the Claude desktop app the program is the Python interpreter that runs mailgate, usually `python3.12` (with the
+   desktop extension, the copy of Python the Claude app downloaded for it); for Claude Code and Codex it is your
+   terminal app. `mailgate access`, and the settings page, show the same list later.
 3. **Allow Mail control once.** The first time an agent uses mailgate, macOS asks whether that program may control
    Mail. Click Allow.
 4. **Change the choices later** by double-clicking **mailgate Settings** in the Applications folder of your home
@@ -90,6 +91,15 @@ mailgate access                             # names the program that needs Full 
 mailgate install claude-code                # or: codex, claude-desktop (each takes --profile and --dry-run)
 mailgate doctor                             # checks Mail, permissions, the policy and the agent apps
 ```
+
+The Claude desktop app can also take mailgate as a desktop extension instead of the entry that
+`mailgate install claude-desktop` writes into its configuration file. Build it with
+`uv run python tools/build_mcpb.py` from a clone (it writes `dist/mailgate-<version>.mcpb`), open the file with the
+Claude app and click Install. The app downloads its own copy of Python and mailgate's dependencies. The extension's
+settings take the name of a policy profile, and an empty field means the default profile. The policy itself still
+comes from `mailgate setup` or the settings page, and `mailgate access` names the extension's Python as the program
+that needs Full Disk Access. Use one route or the other: with both, the app runs two mailgate servers, and
+`mailgate doctor` warns about it.
 
 Everyday commands:
 

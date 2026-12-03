@@ -21,6 +21,7 @@ import functools
 import inspect
 import json
 import os
+import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -407,7 +408,6 @@ def _record_read_path(read_path: str) -> None:
     """Note which read path this server uses and which program runs it, for the settings page's Full Disk Access
     section and for 'mailgate doctor'. The note keeps one entry per program, so an agent app that reads through
     scripts stays visible after another app starts a server with Full Disk Access."""
-    import sys
 
     path = STATE_DIR / "read_path.json"
     try:
@@ -442,7 +442,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--policy", type=Path, default=Path(os.environ.get("MAILGATE_POLICY", default_path())),
                         help="policy file (default ~/.config/mailgate/policy.json)")
     args = parser.parse_args(argv)
-    runtime = Runtime(args.policy, args.profile, _default_backend)
+    from .disclaim import restart_disclaimed
+
+    code = restart_disclaimed(list(sys.argv[1:] if argv is None else argv))
+    if code is not None:
+        sys.exit(code)
+    runtime = Runtime(args.policy, args.profile or None, _default_backend)
     build_server(runtime).run()
 
 

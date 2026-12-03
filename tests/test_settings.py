@@ -224,9 +224,9 @@ def test_desktop_interpreter_comes_from_the_registered_command(tmp_path):
     command.write_text(f"#!{link}\nimport sys\n")
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"mcpServers": {"mailgate": {"command": str(command), "args": []}}}))
-    assert desktop_interpreter(config) == os.path.realpath(python)
+    assert desktop_interpreter(config, tmp_path / "none") == os.path.realpath(python)
     config.write_text(json.dumps({"mcpServers": {}}))
-    assert desktop_interpreter(config) is None
+    assert desktop_interpreter(config, tmp_path / "none") is None
 
 
 def test_desktop_interpreter_refuses_what_it_cannot_tell(tmp_path):
@@ -234,6 +234,7 @@ def test_desktop_interpreter_refuses_what_it_cannot_tell(tmp_path):
 
     from mailgate.settings import desktop_interpreter
 
+    none = tmp_path / "none"
     script = tmp_path / "mailgate-mcp"
     config = tmp_path / "config.json"
 
@@ -242,11 +243,46 @@ def test_desktop_interpreter_refuses_what_it_cannot_tell(tmp_path):
 
     script.write_text("#!/usr/bin/env python3\nimport x\n")
     register(str(script))
-    assert desktop_interpreter(config) is None  # the app's PATH decides, which this process cannot see
+    assert desktop_interpreter(config, none) is None  # the app's PATH decides
     register("mailgate-mcp")
-    assert desktop_interpreter(config) is None  # a bare name
+    assert desktop_interpreter(config, none) is None  # a bare name
     register(str(tmp_path))
-    assert desktop_interpreter(config) is None  # not a regular file
+    assert desktop_interpreter(config, none) is None  # not a regular file
     script.write_text("#!/usr/bin/python3 -I\n")
     register(str(script))
-    assert desktop_interpreter(config).endswith("python3") or "Python" in desktop_interpreter(config)
+    assert desktop_interpreter(config, none).endswith("python3") or "Python" in desktop_interpreter(config, none)
+
+
+def test_desktop_interpreter_finds_the_extension_python(tmp_path):
+    from mailgate.settings import desktop_extension_dir, desktop_interpreter
+
+    base = tmp_path / "Claude Extensions"
+    (base / "local.mcpb.someone.other").mkdir(parents=True)
+    ext = base / "local.mcpb.someone.mailgate"
+    (ext / ".venv/bin").mkdir(parents=True)
+    config = tmp_path / "config.json"
+    assert desktop_extension_dir(base) == ext
+    assert desktop_extension_dir(tmp_path / "missing") is None
+    # the folder exists but the app has not run uv sync yet
+    assert desktop_interpreter(config, base) is None
+    target = tmp_path / "python3.12"
+    target.write_text("")
+    (ext / ".venv/bin/python").symlink_to(target)
+    assert desktop_interpreter(config, base) == os.path.realpath(target)
+
+
+def test_desktop_interpreter_prefers_the_config_entry(tmp_path):
+    from mailgate.settings import desktop_interpreter
+
+    base = tmp_path / "Claude Extensions"
+    (base / "local.mcpb.someone.mailgate/.venv/bin").mkdir(parents=True)
+    other = tmp_path / "other-python"
+    other.write_text("")
+    (base / "local.mcpb.someone.mailgate/.venv/bin/python").symlink_to(other)
+    python = tmp_path / "python3.12"
+    python.write_text("")
+    command = tmp_path / "mailgate-mcp"
+    command.write_text(f"#!{python}\n")
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"mcpServers": {"mailgate": {"command": str(command)}}}))
+    assert desktop_interpreter(config, base) == os.path.realpath(python)

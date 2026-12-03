@@ -82,6 +82,7 @@ def test_install_codex_dry_run_changes_nothing(tmp_path, monkeypatch):
 
 def test_install_claude_desktop_keeps_other_servers(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "server_command", lambda: ["/opt/mailgate/bin/mailgate-mcp"])
+    monkeypatch.setattr(cli, "_desktop_extensions", lambda: tmp_path / "no extensions")
     config = tmp_path / "claude_desktop_config.json"
     config.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}))
     assert cli.main(["install", "claude-desktop", "--config", str(config)]) == 0
@@ -158,7 +159,7 @@ def test_access_names_the_programs_without_opening_settings(monkeypatch, capsys)
 
     opened = []
     monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: opened.append(a))
-    monkeypatch.setattr("mailgate.settings.desktop_interpreter", lambda: "/opt/example/bin/python3.12")
+    monkeypatch.setattr("mailgate.settings.desktop_interpreter", lambda **kw: "/opt/example/bin/python3.12")
     monkeypatch.setenv("TERM_PROGRAM", "Apple_Terminal")
     assert cli.main(["access", "--no-open"]) == 0
     out = capsys.readouterr().out
@@ -218,3 +219,42 @@ def test_undo_reports_a_change_it_cannot_put_back(tmp_path, monkeypatch, capsys)
     out = capsys.readouterr().out
     assert code == 1 and "not put back" in out and "1 of 2" in out
     assert Backend.calls == [2] and undone == ["c2"]
+
+
+def _desktop_setup(tmp_path, monkeypatch, extension, registered):
+    config = tmp_path / "claude_desktop_config.json"
+    if registered is not None:
+        config.write_text(json.dumps({"mcpServers": {"mailgate": {"command": "x"}} if registered else {}}))
+    base = tmp_path / "Claude Extensions"
+    base.mkdir()
+    if extension:
+        (base / "local.mcpb.someone.mailgate").mkdir()
+    monkeypatch.setattr(cli, "_desktop_config", lambda: config)
+    monkeypatch.setattr(cli, "_desktop_extensions", lambda: base)
+
+
+@pytest.mark.parametrize(("extension", "registered", "state", "text"), [
+    (True, False, "ok", "installed as an extension"),
+    (False, True, "ok", "mailgate is registered"),
+    (True, True, "warn", "runs two servers"),
+    (False, False, "warn", "not registered"),
+])
+def test_doctor_desktop_row(tmp_path, monkeypatch, extension, registered, state, text):
+    _desktop_setup(tmp_path, monkeypatch, extension, registered)
+    rows = cli.desktop_app_rows()
+    assert len(rows) == 1 and rows[0][0] == state and text in rows[0][2]
+
+
+def test_doctor_has_no_desktop_row_without_config_or_extension(tmp_path, monkeypatch):
+    _desktop_setup(tmp_path, monkeypatch, False, None)
+    assert cli.desktop_app_rows() == []
+
+
+def test_install_claude_desktop_leaves_the_config_when_the_extension_exists(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "server_command", lambda: ["/opt/mailgate/bin/mailgate-mcp"])
+    _desktop_setup(tmp_path, monkeypatch, True, None)
+    config = tmp_path / "claude_desktop_config.json"
+    assert cli.main(["install", "claude-desktop", "--config", str(config)]) == 0
+    assert "installed as an extension" in capsys.readouterr().out and not config.exists()
+    assert cli.main(["install", "claude-desktop", "--config", str(config), "--replace"]) == 0
+    assert config.exists()

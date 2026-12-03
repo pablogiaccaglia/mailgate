@@ -33,7 +33,8 @@ EMAIL_DOMAINS_ALLOWED = ("example.com", "example.org", "example.net", "example.i
 # Files allowed to mention the patterns as examples.
 ALLOW = {"tools/check_tree.py"}
 # The copyright line and the plugin manifests' author fields name the author on purpose.
-NAME_ALLOWED_IN = {"LICENSE", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"}
+NAME_ALLOWED_IN = {"LICENSE", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
+                   "extension/manifest.json"}
 
 
 

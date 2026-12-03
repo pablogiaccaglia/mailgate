@@ -207,11 +207,36 @@ class SettingsApp:
         return {"saved": True, "message": message, "widened": wider}
 
 
-def desktop_interpreter(config: Path | None = None) -> str | None:
-    """The Python interpreter macOS holds responsible for mailgate under the Claude desktop app: the one in the
-    shebang of the command the app's config registers, with links resolved. None when the app has no mailgate entry
-    or the command is not a Python script."""
+def desktop_extension_dir(base: Path | None = None) -> Path | None:
+    """The folder the Claude desktop app made for the mailgate extension, or None when it is not installed. The app
+    names the folder after the extension id, 'local.mcpb.<author>.mailgate' ('local.dxt.' and 'local.unpacked.' are
+    older prefixes), so any folder whose name ends in '.mailgate' counts."""
+    base = base or Path.home() / "Library/Application Support/Claude/Claude Extensions"
+    try:
+        names = sorted(p.name for p in base.iterdir() if p.is_dir() and p.name.endswith(".mailgate"))
+    except OSError:
+        return None
+    return base / names[0] if names else None
+
+
+def desktop_interpreter(config: Path | None = None, extensions: Path | None = None) -> str | None:
+    """The Python interpreter macOS holds responsible for mailgate under the Claude desktop app. When the app's
+    config registers a mailgate command, that is the interpreter in the command's shebang, with links resolved. When
+    the config has no usable entry, it is the interpreter of the installed extension (the .venv the app created in
+    the extension's folder, found under `extensions`, by default the app's extensions folder), with links resolved.
+    None when neither exists or the interpreter cannot be told."""
     path = config or Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"
+    found = _config_interpreter(path)
+    if found:
+        return found
+    folder = desktop_extension_dir(extensions)
+    if folder is None:
+        return None
+    python = folder / ".venv/bin/python"
+    return os.path.realpath(python) if python.exists() else None
+
+
+def _config_interpreter(path: Path) -> str | None:
     try:
         command = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["mailgate"]["command"]
         if not isinstance(command, str) or not os.path.isabs(command) or not os.path.isfile(command):
