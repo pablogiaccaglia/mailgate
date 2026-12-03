@@ -36,6 +36,8 @@ class _Layout:
 
 class AppleMail:
     LAYOUT_SECONDS = 60.0
+    read_path = "index"
+    knows_labels = True
 
     def __init__(self, index: IndexReader | None = None, mail_root: Path | None = None, clock=time.monotonic):
         self.index = index or IndexReader()

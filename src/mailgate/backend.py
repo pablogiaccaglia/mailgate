@@ -100,6 +100,12 @@ class MailError(RuntimeError):
 
 
 class Backend(Protocol):
+    # "index" when reads come from Mail's index database, "scripts" when they come from Mail's scripting.
+    read_path: str
+    # False when the backend cannot report every Gmail label of a message (Mail's scripting reports All Mail only);
+    # the gate then leaves out Gmail accounts whose rule depends on labels.
+    knows_labels: bool
+
     def accounts(self) -> list[Account]: ...
 
     def mailboxes(self, account: str) -> list[Mailbox]: ...

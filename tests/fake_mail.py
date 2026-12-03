@@ -27,6 +27,8 @@ class FakeMail:
     messages_: dict[int, FakeMessage] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     _next_row: int = 1000
+    read_path: str = "index"
+    knows_labels: bool = True
 
     # building ---------------------------------------------------------------------------------------------------
     def add_account(self, name: str, kind: str = "imap", uuid: str | None = None, addresses=()) -> Account:
