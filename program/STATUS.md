@@ -79,7 +79,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 2.1 | Journal, then `mail_mark` and `mail_move` with undo | done | `journal.py` (state synced before each change, outcome after), `actions.py`; live: flag and unflag 0.1-0.2 s each. A move on Gmail adds the label and keeps the old one, and the answer says so. `mailgate undo` exists (phase 4) but has no test and was not run live |
 | 2.2 | `mail_create_mailbox` | done | Nested creation checked live; the mailbox list now comes from Mail (`scripts/mailboxes.js`) because the index lists only mailboxes that hold a message |
 | 2.3 | `mail_draft`, `mail_draft_reply`, `mail_draft_forward`, `mail_drafts`, plain text | done | Live: draft 1.5 s, reply draft 0.8 s, both found again by handle and read back. Reply and forward drafts are built by mailgate (Mail's reply and forward save nothing without a window) |
-| 2.4 | `mail_save_attachment` into the policy's folder only | done | From the message file, or through Mail for undownloaded attachments; hostile names stay in the folder, no overwrite. Not yet checked live: no message with an attachment in the test mailbox (comes with phase 3's test sends) |
+| 2.4 | `mail_save_attachment` into the policy's folder only | done | From the message file, or through Mail for undownloaded attachments; hostile names stay in the folder, no overwrite. Checked live on 3 Dec on both read paths: a message with a text attachment, sent by Pablo from the Gmail test account to itself and filed in `mailgate-test`, saved with the same bytes, and a second save got a new name instead of overwriting. The check found that attachments Mail nests inside `multipart/alternative` were invisible on the index path; fixed in `sanitize.py` |
 | 2.5 | Live write checks in `mailgate-test` of the test account | done | `tests/test_live_write.py`, 6 pass on the Gmail test account and 6 on the Aruba folder (`MAILGATE_TEST_DRAFTS=Drafts`): on Aruba a move really moves (0.4 s there, 0.1 s back) and drafts save (1.4 s); no compose message stays open |
 
 ### Phase 3: send and trash
@@ -451,7 +451,6 @@ internal for finding message files.
   Google again after the stuck sends and changed no outgoing server; mailgate's own send of step 3.4 left from the
   right address. Candidate explanations: Mail's state before the new sign-in, or the spike script's sender value.
   `mail_send` reports any mismatch, so a recurrence shows in its answer.
-- Live check of `mail_save_attachment` waits for a test message with an attachment (phase 3).
 - The live send of step 3.4 was seen in the test account's Sent (right From) but not in its inbox within two
   minutes. Gmail may file self-addressed mail under Sent only; not checked further.
 

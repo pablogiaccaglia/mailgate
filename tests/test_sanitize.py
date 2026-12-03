@@ -99,3 +99,41 @@ def test_small_but_readable_text_is_kept():
 @pytest.mark.parametrize("ch", ["\U000e0041", "\u180e", "\u3164", "\ufe0f", "\U000e0100", "\u061c", "\u034f"])
 def test_invisible_characters_are_removed(ch):
     assert tidy(f"Hi{ch}there") == "Hithere"
+
+
+NESTED = b"""From: a@example.com
+To: a@example.com
+Subject: nested
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="outer"
+
+--outer
+Content-Type: text/plain; charset=utf-8
+
+Body text.
+--outer
+Content-Type: multipart/mixed; boundary="inner"
+
+--inner
+Content-Type: text/html; charset=utf-8
+
+<p>Body text.</p>
+--inner
+Content-Type: text/plain; name=notes.txt
+Content-Disposition: attachment; filename=notes.txt
+Content-Transfer-Encoding: base64
+
+aGVsbG8K
+--inner--
+--outer--
+"""
+
+
+def test_attachments_nested_in_alternative_parts_are_found():
+    # Mail sends rich text with the attachment inside multipart/alternative
+    from mailgate.sanitize import attachment_payload, parse_rfc822
+
+    parsed = parse_rfc822(NESTED)
+    assert [(a.name, a.size) for a in parsed.attachments] == [("notes.txt", 6)]
+    assert attachment_payload(NESTED, "notes.txt") == b"hello\n"
+    assert "Body text." in parsed.text

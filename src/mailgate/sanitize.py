@@ -214,12 +214,24 @@ def parse_rfc822(raw: bytes) -> Parsed:
         if text:
             break
     attachments = []
-    for part in msg.iter_attachments():
+    for part in _attachment_parts(msg):
         payload = part.get_payload(decode=True)
         attachments.append(
             Attachment(tidy(part.get_filename() or "unnamed"), part.get_content_type(), len(payload) if payload else 0)
         )
     return Parsed(to, cc, text, tuple(attachments), _addresses(msg, "bcc"))
+
+
+def _attachment_parts(msg: EmailMessage) -> list[EmailMessage]:
+    """The message's attachments: what the standard library calls attachments, plus every part at any depth marked
+    ``Content-Disposition: attachment``. Mail nests attachments inside ``multipart/alternative`` when it sends rich
+    text, and the standard library looks for attachments only outside the body alternatives."""
+    parts = list(msg.iter_attachments())
+    for part in msg.walk():
+        if not part.is_multipart() and part.get_content_disposition() == "attachment" and not any(
+                part is p for p in parts):
+            parts.append(part)
+    return parts
 
 
 def _addresses(msg: EmailMessage, header: str) -> tuple[str, ...]:
@@ -244,7 +256,7 @@ def attachment_payload(raw: bytes, name: str) -> bytes | None:
     """The decoded bytes of the attachment called ``name``, or None when the message does not carry them."""
     msg = email.message_from_bytes(raw, policy=email.policy.default)
     assert isinstance(msg, EmailMessage)
-    for part in msg.iter_attachments():
+    for part in _attachment_parts(msg):
         if tidy(part.get_filename() or "unnamed") == name:
             payload = part.get_payload(decode=True)
             return payload or None
