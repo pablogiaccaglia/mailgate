@@ -127,7 +127,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 |---|---|---|---|
 | 7.1 | README with separate getting-started paths, the guarantee table and the threat model | done | `README.md`: what mailgate protects against per agent app, setup without and with a terminal, the policy, tools, how it works, known limits, development and live-test markers |
 | 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | done | `program/AUDIT-2026-12-02.md`: 3 high, 14 medium and 6 low findings fixed (or set aside with the reason), 301 tests pass, live checks pass again |
-| 7.3 | Public release v0.1.0 | blocked | Waits for phase 10 (Pablo, 3 Dec); the live checks it waited for passed on 3 Dec |
+| 7.3 | Public release v0.1.0 | done | v0.1.0 tagged and released, repository public, on Pablo's go (3 Dec); full git history scanned first for this Mac's Mail identities, other addresses and home paths |
 | 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
 
 ### Phase 10: send options, access without Full Disk Access, settings design (before the release)
@@ -140,7 +140,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 10.4 | Setup, installer and `doctor` without a Full Disk Access step; the optional speed-up opens the right Settings pane and names the program macOS checks | done | doctor reports fast reads as a warning, not a failure; installers name only the Automation prompt (13401b9); settings page Speed section with the program to switch on and a button for the Full Disk Access pane |
 | 10.5 | Cleaner settings page, checked in the browser with Pablo | done, Pablo to see it | grouped inset cards, light and dark, mailbox tree with group rows for `[Gmail]` (merge d623825); screenshots looked at in light, dark and 760 px |
 | 10.6 | Live checks: reads through scripts on both test accounts; the four send options on both (Pablo clicks); the Claude desktop app with Python's Full Disk Access switched off | done | live send 7 of 7 on the Gmail and IMAP test accounts with Pablo (cancel, confirm, open in Mail, without asking, off, stricter trusted list, trash); settings page approved by Pablo; Claude desktop app with python3.12's Full Disk Access off read through scripts and reported it in mail_policy | Pablo |
-| 10.7 | README and design updated; independent review of the new parts, including a review by Codex | in progress | README and design updated; Claude and Codex reviews done, findings fixed (`program/AUDIT-2026-12-03.md`); release waits for 10.6 |
+| 10.7 | README and design updated; independent review of the new parts, including a review by Codex | done | README and design updated, including Full Disk Access as a setup step again; Claude and Codex reviews of phase 10, findings fixed (`program/AUDIT-2026-12-03.md`) |
 
 ### Phase 8: signed helper (later)
 

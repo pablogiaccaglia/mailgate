@@ -12,7 +12,7 @@ mailgate is an MCP server, which means agent apps call its tools over MCP, the p
 with Claude Code, Codex and the Claude desktop app. It reaches every account that Apple Mail holds, including IMAP
 accounts such as Aruba that have no official connector of their own.
 
-mailgate is in development: it is tested on one Mac (macOS 15.6) with Gmail and Aruba IMAP accounts.
+mailgate 0.1.0 is the first release. It is tested on one Mac (macOS 15.6) with Gmail, iCloud and Aruba IMAP accounts.
 
 ## Contents
 
