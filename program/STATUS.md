@@ -10,7 +10,7 @@ so any session resumes from here; the private facts this file leaves out are in 
 
 mailgate is public: the repository is open, v0.1.0 was released on Pablo's go of 3 December, and v0.1.1 followed the same day with the fixes from the audit. Phases 0 to 5, 7 (up to the release) and 10 are done and checked on the real Mail of the development Mac, with changes made only on the two test accounts. Every send option passed live on both test accounts with Pablo clicking, and the Claude desktop app read and sent through mailgate. Full Disk Access is a setup step (`mailgate access`), and Mail scripting is the fallback for a program without it.
 
-The Claude desktop app extension (step 4.4) is on main but not yet released. It installs in the app with a click, restarts itself so that macOS checks its own Python, and passed live on the development Mac on 3 December, where the app used Homebrew's `uv`. A Mac where the app downloads its own `uv` has not been tried.
+The Claude desktop app extension (step 4.4) is on main but not yet released. It installs in the app with a click, restarts itself so that macOS checks its own Python, and passed live on the development Mac on 3 December, where the app used Homebrew's `uv`. A Mac where the app downloads its own `uv` has not been tried. It was audited the same evening (`program/AUDIT-2026-12-03c.md`).
 
 A full audit of the work followed the release (`program/AUDIT-2026-12-03b.md`). The install for the first user (step 7.4) waits for Pablo, who chose to do it later. Phases 8 (signed helper) and 9 (ChatGPT) are later work.
 
@@ -471,6 +471,7 @@ None at the moment.
 
 ## Log
 
+- 3 Dec 2026, late evening: audit of the extension work with a Claude reviewer and Codex (`program/AUDIT-2026-12-03c.md`); the restart now executes the server again in place, the bundle is built from a git commit, and the review's other findings are fixed. v0.1.2 follows (step 7.5).
 - 3 Dec 2026, evening: desktop extension (step 4.4) built and checked live in the Claude desktop app; on Pablo's choice it restarts itself disclaimed so macOS checks its own Python. The development Mac's desktop app now runs the extension; its old config entry is backed up in `~/.local/state/mailgate`.
 - 3 Dec 2026: v0.1.1 released with the audit fixes, on Pablo's word.
 - 3 Dec 2026, after the release: full audit of the work against every request (`program/AUDIT-2026-12-03b.md`).
