@@ -152,3 +152,45 @@ def test_send_options_round_trip(app):
     assert out["saved"], out
     send = app.state()["send"]
     assert send == {"mode": "confirm", "trusted": ["*@example.com"], "trusted_mode": "auto"}
+
+
+def test_state_lists_programs_for_fast_reads(app):
+    fast = app.state()["fast_reads"]
+    desktop, terminal = fast["programs"]
+    assert desktop["for"] == "Claude desktop app" and desktop["path"].endswith(desktop["name"])
+    assert terminal["path"] is None and "terminal" in terminal["name"]
+    assert "last_server" not in fast
+
+
+def test_last_server_read_path_is_reported(app):
+    settings.STATE_DIR.mkdir(parents=True)
+    (settings.STATE_DIR / "read_path.json").write_text(
+        json.dumps({"time_utc": "2026-12-03T10:00:00Z", "read_path": "index", "executable": "/opt/py"}))
+    assert app.state()["fast_reads"]["last_server"] == {
+        "read_path": "index", "time_utc": "2026-12-03T10:00:00Z", "executable": "/opt/py"}
+
+
+@pytest.mark.parametrize("text", ["not json", json.dumps({"read_path": "other"}), json.dumps([1])])
+def test_malformed_read_path_file_is_ignored(app, text):
+    settings.STATE_DIR.mkdir(parents=True)
+    (settings.STATE_DIR / "read_path.json").write_text(text)
+    assert "last_server" not in app.state()["fast_reads"]
+
+
+def test_open_fda_runs_the_fixed_command(running, monkeypatch):
+    port, key = running
+    calls = []
+    monkeypatch.setattr(settings.subprocess, "run", lambda *a, **k: calls.append((a, k)))
+    status, body = request(port, "POST", "/api/open-fda", key=key, body={}, origin=f"http://127.0.0.1:{port}")
+    assert status == 200 and json.loads(body) == {"opened": True}
+    assert calls == [((["open", settings.FDA_PANE],), {"check": False})]
+
+
+@pytest.mark.parametrize("kwargs", [{"key": None}, {"key": "wrong"}, {"origin": "http://evil.example.com"},
+                                    {"host": "evil.example.com"}])
+def test_open_fda_is_refused_without_key_or_from_a_foreign_origin(running, monkeypatch, kwargs):
+    port, key = running
+    calls = []
+    monkeypatch.setattr(settings.subprocess, "run", lambda *a, **k: calls.append(a))
+    args = {"key": key, **kwargs}
+    assert request(port, "POST", "/api/open-fda", body={}, **args)[0] == 403 and calls == []
