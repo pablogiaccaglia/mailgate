@@ -392,14 +392,18 @@ things keep the agent out of them:
 - **A key.** Every call must carry a key that only the panel holds. mailgate writes a fresh key into the panel's
   page each time the app reads the page, which the app does once per server process; the page goes to the frame
   and is not shown to the model. `mail_settings` also puts a key in its result's `_meta`, which the MCP Apps
-  specification keeps out of the model's context, for apps that pass it on to the panel (the Claude app does
-  not).
+  specification keeps out of the model's context, for apps that pass it on to the panel. In the Claude app on
+  the development Mac no key arrived that way, so the panel relies on the key in its page.
 - **Only where asked for.** The tools exist only when the extension asks for them, so Claude Code and Codex never
   see them, and each call checks again that the client said it can show panels. They are not offered while the
   server is closed after a failed restart or the policy cannot be used.
 - **The dialog.** Saving goes through the settings page's own code: a change that only narrows is written at once,
   and a change that widens is written only after the owner clicks Save in the native dialog, which the agent
   cannot click.
+
+What the four tools return goes to the panel. The specification does not say whether an app may also show the
+results of a panel's own calls to the model, and that was not checked in the Claude app; the state result lists
+every account and mailbox, including the ones the policy hides from agents.
 
 A save that waits for the dialog runs in a thread, and the panel asks `mail_settings_result` for the outcome every
 two seconds, because the app may stop waiting for a tool call before the owner answers. The audit log records the

@@ -43,5 +43,6 @@ account is the test account and who the first users are, live in `program/LOCAL.
 - The test suite (`uv run pytest -q`) and the linter (`uv run ruff check src tests tools`) both pass.
 - No unit test reaches Mail. A test that does is marked `live`, `live_write` or `live_send`, and it runs only when
   someone asks for it.
-- A new capability or tool comes with fixture vectors in `tests/vectors/`. They cover three cases: an allowed target, a target out of
-  scope and an unlisted account.
+- A new capability or tool comes with fixture vectors in `tests/vectors/`. They cover three cases: an allowed
+  target, a target out of scope and an unlisted account. The settings panel's tools are the exception, because
+  they act on the policy, not on mail; `tests/test_panel.py` covers them instead.

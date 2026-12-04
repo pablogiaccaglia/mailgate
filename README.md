@@ -106,8 +106,9 @@ is in the app's log for mailgate (`~/Library/Logs/Claude/mcp-server-mailgate.log
 both, the app runs two mailgate servers, and `mailgate doctor` warns about it.
 
 With the desktop extension, the settings also open inside a conversation: ask Claude to show mailgate's settings,
-and the app shows the same settings page in the chat. The agent can open the panel but cannot read or change what
-it shows, and a change that gives agents more access still waits for you to click Save in a macOS dialog. The panel
+and the app shows the same settings page in the chat. The agent can open the panel but has no tool to read or
+change the settings, and a change that gives agents more access still waits for you to click Save in a macOS
+dialog. The panel
 needs mailgate to be allowed to control Mail, because it asks Mail for the accounts and shows the dialog through
 Mail; macOS asks for that permission the first time.
 
