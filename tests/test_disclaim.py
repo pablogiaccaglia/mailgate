@@ -114,7 +114,7 @@ def test_server_main_asks_for_the_restart_before_serving(monkeypatch, tmp_path):
         def run(self):
             order.append("serve")
 
-    monkeypatch.setattr(server, "build_server", lambda runtime: Fake())
+    monkeypatch.setattr(server, "build_server", lambda runtime, panel=None: Fake())
     server.main(["--policy", str(tmp_path / "policy.json")])
     assert order == ["restart", "serve"]
 
@@ -127,7 +127,7 @@ def test_server_main_hands_a_failed_restart_to_the_runtime(monkeypatch, tmp_path
         def run(self):
             pass
 
-    def capture(runtime):
+    def capture(runtime, panel=None):
         seen["runtime"] = runtime
         return Fake()
 

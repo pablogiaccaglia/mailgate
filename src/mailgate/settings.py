@@ -207,6 +207,14 @@ class SettingsApp:
         return {"saved": True, "message": message, "widened": wider}
 
 
+def scripted_app(policy_path: Path) -> SettingsApp:
+    """The settings app that asks Mail for its accounts and mailboxes through scripts."""
+    from .scripts import run_script
+
+    return SettingsApp(policy_path, lambda: run_script("accounts.js"),
+                       lambda name: [str(p) for p in run_script("mailboxes.js", name)])
+
+
 def desktop_extension_dir(base: Path | None = None) -> Path | None:
     """The folder the Claude desktop app made for the mailgate extension, or None when it is not installed. The app
     names the folder after the extension id ('local.mcpb.<author>.mailgate'; 'local.dxt.' and 'local.unpacked.' are

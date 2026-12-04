@@ -573,11 +573,9 @@ def cmd_access(args) -> int:
 def cmd_settings(args) -> int:
     import time
 
-    from .settings import SettingsApp, serve
+    from .settings import scripted_app, serve
 
-    app = SettingsApp(Path(args.policy), lambda: run_script("accounts.js"),
-                      lambda name: [str(p) for p in run_script("mailboxes.js", name)])
-    server, url = serve(app, open_browser=not args.no_browser)
+    server, url = serve(scripted_app(Path(args.policy)), open_browser=not args.no_browser)
     print("The settings page is open in your browser. If it did not open, visit this address on this Mac:")
     print(f"  {url}")
     print("Close this window or press Control-C when you are done.", flush=True)

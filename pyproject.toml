@@ -1,6 +1,6 @@
 [project]
 name = "mailgate"
-version = "0.1.3"
+version = "0.1.4"
 description = "MCP server that gives AI agents policy-limited access to Apple Mail on macOS"
 readme = "README.md"
 license = "MIT"

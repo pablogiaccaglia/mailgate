@@ -189,8 +189,81 @@
 
 <script>
 const key = new URLSearchParams(location.hash.slice(1)).get("key") || "";
-history.replaceState(null, "", location.pathname);
+// Opened by 'mailgate settings' the page carries its key in the address; shown by the Claude app as mailgate's
+// settings panel it has none and talks to mailgate through the app (MCP Apps) instead.
+const inPanel = !key && window.parent !== window;
+if (key) history.replaceState(null, "", location.pathname);
 let state = null;
+
+const bridge = (() => {
+  let next = 1, panelKey = null, keyArrived;
+  const waiting = new Map();
+  const keyReady = new Promise(resolve => { keyArrived = resolve; });
+  const post = msg => window.parent.postMessage(msg, "*");
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent) return;
+    const m = event.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id != null && !m.method && waiting.has(m.id)) {
+      const w = waiting.get(m.id);
+      waiting.delete(m.id);
+      if (m.error) w.reject(new Error(m.error.message || "the Claude app refused the call"));
+      else w.resolve(m.result);
+      return;
+    }
+    if (m.method === "ui/notifications/tool-result") {
+      const k = m.params && m.params._meta && m.params._meta["mailgate/panel-key"];
+      if (k && !panelKey) { panelKey = k; keyArrived(k); }
+    } else if (m.method === "ui/resource-teardown" && m.id != null) {
+      post({jsonrpc: "2.0", id: m.id, result: {}});
+    }
+  });
+  function request(method, params, seconds = 60) {
+    const id = next++;
+    post({jsonrpc: "2.0", id, method, params});
+    return new Promise((resolve, reject) => {
+      waiting.set(id, {resolve, reject});
+      setTimeout(() => { if (waiting.delete(id)) reject(new Error("the Claude app did not answer")); }, seconds * 1000);
+    });
+  }
+  async function start() {
+    await request("ui/initialize", {protocolVersion: "2026-01-26", appInfo: {name: "mailgate settings", version: "1"},
+                                    appCapabilities: {}});
+    post({jsonrpc: "2.0", method: "ui/notifications/initialized", params: {}});
+    const size = () => post({jsonrpc: "2.0", method: "ui/notifications/size-changed",
+                             params: {width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight}});
+    new ResizeObserver(size).observe(document.body);
+    size();
+  }
+  async function tool(name, args) {
+    const panelKeyNow = await Promise.race([keyReady, new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("the panel did not receive its key from the Claude app")), 30000))]);
+    const result = await request("tools/call", {name, arguments: {key: panelKeyNow, arguments: args}});
+    if (!result || result.isError) {
+      throw new Error((result && result.content || []).map(c => c.text).join(" ") || "refused");
+    }
+    return result.structuredContent;
+  }
+  return {start, tool};
+})();
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function panelCall(path, body) {
+  if (path === "/api/state") return bridge.tool("mail_settings_state", {});
+  if (path === "/api/open-fda") return bridge.tool("mail_settings_open_fda", {});
+  if (path === "/api/save") {
+    // The save returns at once; while the confirmation dialog is open the panel asks for the outcome.
+    let result = await bridge.tool("mail_settings_save", {form: body});
+    for (let n = 0; result.pending && n < 120; n++) {
+      await sleep(2000);
+      result = await bridge.tool("mail_settings_result", {save_id: result.pending});
+    }
+    if (result.pending) throw new Error("no answer from the confirmation dialog");
+    return result;
+  }
+  throw new Error("unknown action");
+}
 
 const PRESET_TEXT = {
   none: "Agents cannot see this account at all.",
@@ -248,6 +321,7 @@ function el(tag, attrs = {}, ...children) {
 }
 
 async function call(path, body) {
+  if (inPanel) return panelCall(path, body);
   const res = await fetch(path, {
     method: body ? "POST" : "GET",
     headers: {"X-Mailgate-Key": key, "Content-Type": "application/json"},
@@ -412,9 +486,10 @@ document.getElementById("save").addEventListener("click", async () => {
   } catch (err) { setMessage("Not saved: " + err.message, true); button.disabled = false; }
 });
 
-call("/api/state").then(s => { state = s; render(); })
+(inPanel ? bridge.start() : Promise.resolve()).then(() => call("/api/state")).then(s => { state = s; render(); })
   .catch(err => { document.getElementById("accounts").textContent = "This page cannot load its settings (" + err.message +
-    "). Open it again with the command 'mailgate settings'."; });
+    (inPanel ? "). Ask Claude to show mailgate's settings again, or run 'mailgate settings' in Terminal."
+             : "). Open it again with the command 'mailgate settings'."); });
 </script>
 </body>
 </html>

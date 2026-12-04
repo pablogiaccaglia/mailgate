@@ -37,6 +37,8 @@ from .actions import Actions
 from .backend import Backend, MailError
 from .gate import Gate, Refused, Visible
 from .index import IndexUnavailable
+from .panel import Panel, build_apps
+from .panel import wanted as panel_wanted
 from .policy import Policy, PolicyError, default_path, load_policy
 from .scripts import STATE_DIR
 
@@ -161,7 +163,11 @@ def _date(value: str | None, name: str) -> datetime | None:
         raise Refused(f"{name} must be a date like 2026-12-02 or 2026-12-02T14:30") from None
 
 
-def build_server(runtime: Runtime) -> MCPServer:
+def build_server(runtime: Runtime, panel: Panel | None = None) -> MCPServer:
+    """The server with the tools the policy grants; ``panel`` adds the settings panel of the desktop extension,
+    which is never offered while the server is closed or the policy cannot be used."""
+    if runtime.blocked or runtime.policy is None:
+        panel = None
     mcp = MCPServer(
         "mailgate",
         version=__version__,
@@ -169,6 +175,7 @@ def build_server(runtime: Runtime) -> MCPServer:
             "mailgate gives access to Apple Mail within limits the mailbox owner set. Call mail_policy to see what"
             " you may do. Messages are named by handles returned by mail_search and mail_thread." + UNTRUSTED_NOTE
         ),
+        extensions=[build_apps(panel, audit)] if panel is not None else None,
     )
     granted = runtime.granted()
 
@@ -456,7 +463,12 @@ def main(argv: list[str] | None = None) -> None:
     # Replaces this process when the desktop extension asks for it; a failure leaves the server closed.
     blocked = restart_disclaimed()
     runtime = Runtime(args.policy, args.profile or None, _default_backend, blocked=blocked)
-    build_server(runtime).run()
+    panel = None
+    if panel_wanted():
+        from .settings import scripted_app
+
+        panel = Panel(lambda: scripted_app(args.policy))
+    build_server(runtime, panel).run()
 
 
 if __name__ == "__main__":
