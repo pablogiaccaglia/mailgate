@@ -117,3 +117,21 @@ def test_server_main_asks_for_the_restart_before_serving(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "build_server", lambda runtime: Fake())
     server.main(["--policy", str(tmp_path / "policy.json")])
     assert order == ["restart", "serve"]
+
+
+def test_server_main_hands_a_failed_restart_to_the_runtime(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(disclaim, "restart_disclaimed", lambda: "could not restart (test)")
+
+    class Fake:
+        def run(self):
+            pass
+
+    def capture(runtime):
+        seen["runtime"] = runtime
+        return Fake()
+
+    monkeypatch.setattr(server, "build_server", capture)
+    server.main(["--policy", str(tmp_path / "policy.json")])
+    assert seen["runtime"].blocked == "could not restart (test)"
+    assert seen["runtime"].granted() == frozenset()

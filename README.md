@@ -259,8 +259,8 @@ uv run python tools/check_tree.py      # before every push: no real addresses, a
 uv run python tools/build_mcpb.py      # the desktop extension, into dist/mailgate-<version>.mcpb
 ```
 
-A release sets the new version in `pyproject.toml`, `src/mailgate/__init__.py` and `.claude-plugin/plugin.json`,
-runs `uv lock` so `uv.lock` follows, and is tagged `v<version>` once the checks above pass. The desktop extension
+A release sets the new version in `pyproject.toml`, `src/mailgate/__init__.py`, `.claude-plugin/plugin.json` and the
+README's line on the current release, runs `uv lock` so `uv.lock` follows, and is tagged `v<version>` once the checks above pass. The desktop extension
 attached to the GitHub release is built from that tag, `uv run python tools/build_mcpb.py --rev v<version>`, so it
 holds exactly the tagged files.
 
