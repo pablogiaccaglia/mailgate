@@ -6,11 +6,11 @@ tools. The owner decides which actions are allowed (read, draft, send, organise,
 mailboxes the agent can see. The plan, its progress, the decisions and the open questions are all kept in this file,
 so any session resumes from here; the private facts this file leaves out are in `program/LOCAL.md`.
 
-## Where things stand (3 Dec 2026)
+## Where things stand (4 Dec 2026)
 
-mailgate is public: the repository is open, v0.1.0 was released on Pablo's go of 3 December, and v0.1.1 followed the same day with the fixes from the audit. Phases 0 to 5, 7 (up to the release) and 10 are done and checked on the real Mail of the development Mac, with changes made only on the two test accounts. Every send option passed live on both test accounts with Pablo clicking, and the Claude desktop app read and sent through mailgate. Full Disk Access is a setup step (`mailgate access`), and Mail scripting is the fallback for a program without it.
+mailgate is public: the repository is open, v0.1.0 was released on Pablo's go of 3 December, v0.1.1 followed the same day with the fixes from the audit, and v0.1.2 on 4 December added the Claude desktop app extension. Phases 0 to 5, 7 (up to the release) and 10 are done and checked on the real Mail of the development Mac, with changes made only on the two test accounts. Every send option passed live on both test accounts with Pablo clicking, and the Claude desktop app read and sent through mailgate. Full Disk Access is a setup step (`mailgate access`), and Mail scripting is the fallback for a program without it.
 
-The Claude desktop app extension (step 4.4) is on main but not yet released. It installs in the app with a click and executes itself again with responsibility disclaimed, so that macOS checks its own Python. An earlier build that restarted as a child process passed live in the app on the development Mac on 3 December, where the app used Homebrew's `uv`; the current in-place restart passed the same checks from the shell along the app's chain of processes and is checked in the app with v0.1.2. A Mac where the app downloads its own `uv` has not been tried. It was audited the same evening (`program/AUDIT-2026-12-03c.md`).
+The Claude desktop app extension (step 4.4) is released with v0.1.2 as `mailgate-0.1.2.mcpb` on the GitHub release. It installs in the app with a click and executes itself again with responsibility disclaimed, so that macOS checks its own Python; if that restart fails, the server stays closed and offers only `mail_policy`. On the development Mac, where the app uses Homebrew's `uv`, the app updated the installed 0.1.1 extension to 0.1.2, and after a full quit and restart mailgate answered `mail_policy` on the index path with the app's Python, with no waiting parent process and nothing left running from before the quit. A Mac where the app downloads its own `uv` has not been tried. The extension's work was audited in `program/AUDIT-2026-12-03c.md`.
 
 A full audit of the work followed the release (`program/AUDIT-2026-12-03b.md`). The install for the first user (step 7.4) waits for Pablo, who chose to do it later. Phases 8 (signed helper) and 9 (ChatGPT) are later work.
 
@@ -125,7 +125,7 @@ States are `todo`, `doing`, `done`, `moved` and `blocked`.
 | 7.1 | README with separate getting-started paths, the guarantee table and the threat model | done | `README.md`: what mailgate protects against per agent app, setup without and with a terminal, the policy, tools, how it works, known limits, development and live-test markers |
 | 7.2 | Independent security review of the gate and the scripts, plus a review by Codex; findings fixed | done | `program/AUDIT-2026-12-02.md`: 3 high, 14 medium and 6 low findings fixed (or set aside with the reason), 301 tests pass, live checks pass again |
 | 7.3 | Public release v0.1.0 | done | v0.1.0 tagged and released, repository public, on Pablo's go (3 Dec); full git history scanned first for this Mac's Mail identities, other addresses and home paths |
-| 7.5 | Release v0.1.2 with the desktop extension attached, after an independent review; check the app's update path on the development Mac | todo | Pablo's go of 3 Dec; the review ran in the audit of 3 Dec evening (`program/AUDIT-2026-12-03c.md`) |
+| 7.5 | Release v0.1.2 with the desktop extension attached, after an independent review; check the app's update path on the development Mac | done 4 Dec | Review in `program/AUDIT-2026-12-03c.md`. Tag v0.1.2 at 2af833e; the release carries `mailgate-0.1.2.mcpb` built from that commit, byte-identical to the build installed in the app. The app offered the update over 0.1.1; after Cmd+Q and reopening, `mail_policy` answered with read path index (audit log 08:34 UTC, read-path note names the app's Python 3.12.12); each server runs as helper, `uv`, server, with the server responsible for itself; no process of the earlier servers survived the quit. `uvx --from git+…@v0.1.2` installs version 0.1.2. |
 | 7.4 | Install for the first users and move the author's own sessions from the old plugin | blocked | Pablo's go |
 
 ### Phase 10: send options, access without Full Disk Access, settings design (before the release)
@@ -471,6 +471,7 @@ None at the moment.
 
 ## Log
 
+- 4 Dec 2026: v0.1.2 released with the desktop extension attached (step 7.5), after the update path passed in the app on the development Mac.
 - 3 Dec 2026, late evening: audit of the extension work with a Claude reviewer and Codex (`program/AUDIT-2026-12-03c.md`); the restart now executes the server again in place, the bundle is built from a git commit, and the review's other findings are fixed. On Pablo's choice a failed restart leaves the server closed (only `mail_policy`) instead of carrying on under `uv`. v0.1.2 follows (step 7.5).
 - 3 Dec 2026, evening: desktop extension (step 4.4) built and checked live in the Claude desktop app; on Pablo's choice it restarts itself disclaimed so macOS checks its own Python. The development Mac's desktop app now runs the extension; its old config entry is backed up in `~/.local/state/mailgate`.
 - 3 Dec 2026: v0.1.1 released with the audit fixes, on Pablo's word.
