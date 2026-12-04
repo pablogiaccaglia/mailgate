@@ -10,8 +10,10 @@ the agent out of them:
 
 - The app is asked to hide them from the model (``_meta.ui.visibility`` is ``["app"]``), and the specification
   requires the app to refuse a model's call to them.
-- Each call must carry a key that ``mail_settings`` hands to the panel in the result's ``_meta``, which the
-  specification keeps out of the model's context. A key lasts an hour and dies with the server process.
+- Each call must carry a key that only the panel holds. mailgate writes a fresh key into the panel's page each
+  time the app reads it, because the app does not pass a tool result's ``_meta`` on to the panel; the page is
+  read by the app for the frame and never shown to the model. ``mail_settings`` also puts a key in its result's
+  ``_meta`` for apps that do pass it on. A key lasts an hour and dies with the server process.
 - The server offers the panel only when the desktop extension asks for it (``MAILGATE_PANEL=1``), never to Claude
   Code or Codex, and each call checks again that the client said it can show panels.
 - A save that widens access always waits for the native dialog, which the agent cannot click.
@@ -32,9 +34,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from mcp.server.apps import Apps, client_supports_apps
+from mcp.server.apps import APP_MIME_TYPE, Apps, client_supports_apps
 from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.resources import FunctionResource
 from mcp.types import ToolAnnotations
 from mcp_types import CallToolResult, TextContent
 
@@ -130,19 +133,34 @@ def _open_fda_pane() -> None:
     subprocess.run(["open", FDA_PANE], check=False)
 
 
-def page_html() -> str:
-    return (Path(__file__).parent / "settings.html").read_text(encoding="utf-8")
+KEY_SLOT = '<meta name="mailgate-panel-key" content="">'
+
+
+def page_html(key: str = "") -> str:
+    """The settings page; for the panel it carries a fresh key, which the app reads for the frame and never
+    shows the model."""
+    page = (Path(__file__).parent / "settings.html").read_text(encoding="utf-8")
+    if KEY_SLOT not in page:
+        raise RuntimeError("settings.html has no slot for the panel key")
+    return page.replace(KEY_SLOT, f'<meta name="mailgate-panel-key" content="{key}">', 1) if key else page
 
 
 def build_apps(panel: Panel, audit: Callable[[dict], None]) -> Apps:
     """The MCP Apps extension with the panel's resource, the agent's ``mail_settings`` and the panel's own tools."""
     apps = Apps()
-    apps.add_html_resource(PANEL_URI, page_html(), name="mailgate settings",
-                           description="mailgate's settings, shown to the mailbox owner", prefers_border=True)
 
     def record(tool: str, event: dict) -> None:
         # Never the key or the form: the audit log holds no account choices or recipients.
         audit({"profile": None, "tool": tool, **{k: v for k, v in event.items() if v is not None}})
+
+    def panel_page() -> str:
+        # The Claude app does not pass a tool result's _meta on to the frame, so the key travels in the page.
+        record("mail_settings_page", {"decision": "allowed"})
+        return page_html(panel.open())
+
+    apps.add_resource(FunctionResource(uri=PANEL_URI, name="mailgate settings", mime_type=APP_MIME_TYPE,
+                                       description="mailgate's settings, shown to the mailbox owner",
+                                       meta={"ui": {"prefersBorder": True}}, fn=panel_page))
 
     @apps.tool(resource_uri=PANEL_URI, name="mail_settings",
                description=("Show the mailbox owner mailgate's settings panel in this conversation, where they choose"

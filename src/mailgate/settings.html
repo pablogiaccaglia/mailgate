@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="mailgate-panel-key" content="">
 <title>mailgate settings</title>
 <style>
   :root {
@@ -198,7 +199,12 @@ let state = null;
 const bridge = (() => {
   let next = 1, panelKey = null, keyArrived;
   const waiting = new Map();
+  const seen = [];  // what the app sent, named in the error if no key arrives
   const keyReady = new Promise(resolve => { keyArrived = resolve; });
+  // mailgate writes a fresh key into the page each time the app reads it; a key in the tool result's _meta
+  // is used when the page has none.
+  const embedded = document.querySelector('meta[name="mailgate-panel-key"]').content;
+  if (embedded) { panelKey = embedded; keyArrived(embedded); }
   const post = msg => window.parent.postMessage(msg, "*");
   window.addEventListener("message", event => {
     if (event.source !== window.parent) return;
@@ -211,6 +217,8 @@ const bridge = (() => {
       else w.resolve(m.result);
       return;
     }
+    if (m.method) seen.push(m.method === "ui/notifications/tool-result"
+      ? "tool-result(" + Object.keys(m.params || {}).join(",") + ")" : m.method.replace("ui/notifications/", ""));
     if (m.method === "ui/notifications/tool-result") {
       const k = m.params && m.params._meta && m.params._meta["mailgate/panel-key"];
       if (k && !panelKey) { panelKey = k; keyArrived(k); }
@@ -237,7 +245,8 @@ const bridge = (() => {
   }
   async function tool(name, args) {
     const panelKeyNow = await Promise.race([keyReady, new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("the panel did not receive its key from the Claude app")), 30000))]);
+      setTimeout(() => reject(new Error("the panel did not receive its key from the Claude app; it received: " +
+        (seen.join(", ") || "nothing"))), 30000))]);
     const result = await request("tools/call", {name, arguments: {key: panelKeyNow, arguments: args}});
     if (!result || result.isError) {
       throw new Error((result && result.content || []).map(c => c.text).join(" ") || "refused");

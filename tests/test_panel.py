@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import time
 
 import pytest
@@ -15,6 +16,7 @@ from test_settings import ACCOUNTS, BOXES, Asker, form
 import mailgate.server as server
 import mailgate.settings as settings
 from mailgate.panel import EXPIRED, KEY_META, NO_PANEL_TEXT, PANEL_ONLY, PANEL_URI, SHOWN_TEXT, Panel
+from mailgate.panel import page_html as settings_page
 from mailgate.policy import load_policy
 from mailgate.settings import SettingsApp
 
@@ -93,6 +95,22 @@ def test_panel_tools_are_bound_to_the_panel_and_hidden_from_the_model(setup):
         return await client.read_resource(PANEL_URI)
     contents = run(build(setup), read).contents[0]
     assert contents.mime_type == "text/html;profile=mcp-app" and "mail_settings_state" in contents.text
+
+
+def page_key(html):
+    return re.search(r'<meta name="mailgate-panel-key" content="([^"]+)">', html).group(1)
+
+
+def test_each_page_read_carries_a_fresh_key_that_works(setup):
+    async def steps(client):
+        first = (await client.read_resource(PANEL_URI)).contents[0].text
+        second = (await client.read_resource(PANEL_URI)).contents[0].text
+        state = await panel_call(client, "mail_settings_state", page_key(second))
+        return first, second, state
+    first, second, state = run(build(setup), steps)
+    assert page_key(first) != page_key(second)
+    assert not state.is_error and state.structured_content["accounts"]
+    assert '<meta name="mailgate-panel-key" content="">' in settings_page()  # the browser page carries no key
 
 
 def test_no_panel_when_the_server_is_closed_or_the_policy_is_unusable(setup):
