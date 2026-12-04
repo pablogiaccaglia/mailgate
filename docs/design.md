@@ -38,7 +38,7 @@ takes in, what it produces and what it does.
 | `confirm` | a summary of the action | yes or no | Show a native macOS dialog; a timeout counts as no. |
 | `audit`, `journal` | decisions and changes | lines in two files | Log every call; record the state before every change so it can be undone. |
 | `server` | the policy and the profile name | the MCP tool list | Register only the tools the profile can use, wrap each one so expected errors become readable refusals, and write the audit line of every call. |
-| `disclaim` | the server's own command line | the same process, executed again | For the desktop extension only: execute the server again in place with responsibility disclaimed, so macOS checks mailgate's Python instead of `uv` (see [Why there are two](#why-there-are-two)). |
+| `disclaim` | the server's own command line | the same process, executed again, or the reason it could not be | For the desktop extension only: execute the server again in place with responsibility disclaimed, so macOS checks mailgate's Python instead of `uv`; on failure the server offers only `mail_policy` (see [Why there are two](#why-there-are-two)). |
 
 ## Policy
 

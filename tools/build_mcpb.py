@@ -29,6 +29,8 @@ def _git(root: Path, *args: str) -> bytes:
 
 def bundle_entries(root: Path, rev: str = "HEAD") -> dict[str, bytes]:
     """Entry name to content for every file of the bundle, read from commit `rev` of the repository at `root`."""
+    rev = _git(root, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").decode().strip()
+
     def show(path: str) -> bytes:
         return _git(root, "show", f"{rev}:{path}")
 

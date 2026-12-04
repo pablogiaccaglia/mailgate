@@ -4,7 +4,7 @@
   "display_name": "mailgate",
   "version": "0.0.0",
   "description": "Policy-limited access to Apple Mail for AI agents",
-  "long_description": "mailgate gives an AI agent only the access to Apple Mail that the owner's policy file allows. The policy is written with the mailgate settings page or with 'mailgate setup' (see the README).",
+  "long_description": "mailgate gives an AI agent only the access to Apple Mail that the owner's policy file allows. Install mailgate itself first (see the README): its settings page or 'mailgate setup' writes the policy, and 'mailgate access' names the program that needs Full Disk Access, which mailgate uses to read Mail's index.",
   "author": {"name": "Pablo Giaccaglia"},
   "repository": {"type": "git", "url": "https://github.com/pablogiaccaglia/mailgate"},
   "homepage": "https://github.com/pablogiaccaglia/mailgate",

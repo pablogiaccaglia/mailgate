@@ -93,14 +93,17 @@ mailgate doctor                             # checks Mail, permissions, the poli
 ```
 
 The Claude desktop app can also take mailgate as a desktop extension instead of the entry that
-`mailgate install claude-desktop` writes into its configuration file. Download
-`mailgate-<version>.mcpb` from the [releases page](https://github.com/pablogiaccaglia/mailgate/releases), or build it
-with `uv run python tools/build_mcpb.py` from a clone (it packs the files of the last commit into `dist/`), then open
-the file with the Claude app and click Install. The app downloads its own copy of Python and mailgate's dependencies. The extension's
-settings take the name of a policy profile, and an empty field means the default profile. The policy itself still
-comes from `mailgate setup` or the settings page, and `mailgate access` names the extension's Python as the program
-that needs Full Disk Access. Use one route or the other: with both, the app runs two mailgate servers, and
-`mailgate doctor` warns about it.
+`mailgate install claude-desktop` writes into its configuration file. Download `mailgate-<version>.mcpb` from the
+[releases page](https://github.com/pablogiaccaglia/mailgate/releases), or build it with
+`uv run python tools/build_mcpb.py` from a clone (it packs the files of the last commit into `dist/`), then open the
+file with the Claude app and click Install. The app downloads its own copy of Python and mailgate's dependencies. The
+extension's settings take the name of a policy profile, and an empty field means the default profile. The policy
+itself still comes from `mailgate setup` or the settings page, and `mailgate access` names the extension's Python as
+the program that needs Full Disk Access. The extension starts itself again so that macOS checks that Python and not
+`uv`, the program the app starts it with. If that restart fails, for example on a macOS release without the call it
+relies on, the extension offers only `mail_policy`, which tells the agent that mailgate cannot start, and the reason
+is in the app's log for mailgate (`~/Library/Logs/Claude/mcp-server-mailgate.log`). Use one route or the other: with
+both, the app runs two mailgate servers, and `mailgate doctor` warns about it.
 
 Everyday commands:
 
@@ -239,10 +242,10 @@ agent app to restart, because the app keeps the tool list it received when it st
 - **Sent text is the text the dialog shows.** mailgate sends the draft's plain text with invisible characters
   removed, so joined emoji and the zero-width joiners some scripts need lose those characters.
 - **Full Disk Access is a broad permission.** It covers far more than Mail, and every other program run by the same
-  interpreter or terminal shares it. The desktop extension's grant belongs to the copy of Python the Claude app downloaded for it, so it
-  has to be given again if the app replaces that copy with a newer one; `mailgate access` names the new one. Without it, the scripting fallback searches only the newest 200 messages of
-  each mailbox, not body text, and a Gmail account works only with the default rule (see
-  [The policy](#the-policy)).
+  interpreter or terminal shares it. The desktop extension's grant belongs to the copy of Python the Claude app
+  downloaded for it, so it has to be given again if the app replaces that copy with a newer one; `mailgate access`
+  names the new one. Without it, the scripting fallback searches only the newest 200 messages of each mailbox, not
+  body text, and a Gmail account works only with the default rule (see [The policy](#the-policy)).
 - **Mail's index is undocumented.** At start, mailgate checks that every column it uses exists, and it stops with a
   clear message if a macOS update has changed them.
 
@@ -255,6 +258,11 @@ uv run ruff check src tests tools
 uv run python tools/check_tree.py      # before every push: no real addresses, account names, tokens or mail files
 uv run python tools/build_mcpb.py      # the desktop extension, into dist/mailgate-<version>.mcpb
 ```
+
+A release sets the new version in `pyproject.toml`, `src/mailgate/__init__.py` and `.claude-plugin/plugin.json`,
+runs `uv lock` so `uv.lock` follows, and is tagged `v<version>` once the checks above pass. The desktop extension
+attached to the GitHub release is built from that tag, `uv run python tools/build_mcpb.py --rev v<version>`, so it
+holds exactly the tagged files.
 
 Tests against the real Mail run only when you switch them on with their pytest marker, and each one acts only in
 the account and mailbox its environment variables name:

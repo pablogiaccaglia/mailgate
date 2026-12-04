@@ -1,3 +1,4 @@
+import ctypes
 import os
 import subprocess
 import sys
@@ -46,7 +47,8 @@ def test_exec_disclaimed_replaces_the_process_and_macos_holds_it_responsible():
     assert res.returncode == 7, res.stderr
 
 
-@pytest.mark.parametrize("error", [OSError(1, "refused"), AttributeError("no such symbol")])
+@pytest.mark.parametrize("error", [OSError(1, "refused"), AttributeError("no such symbol"),
+                                   ctypes.ArgumentError("wrong type")])
 def test_restart_reports_why_when_the_exec_fails(monkeypatch, capsys, error):
     monkeypatch.setattr(disclaim, "wanted", lambda: True)
 
@@ -67,6 +69,7 @@ def test_a_failed_restart_leaves_only_mail_policy_and_never_builds_the_backend(t
     import asyncio
     import json
 
+    from mailgate.gate import Refused
     from mailgate.server import AGENT_RESTART_PROBLEM, Runtime, build_server
 
     policy = tmp_path / "policy.json"
@@ -84,6 +87,13 @@ def test_a_failed_restart_leaves_only_mail_policy_and_never_builds_the_backend(t
     result = asyncio.run(mcp.call_tool("mail_policy", {}))
     answer = json.loads(result.content[0].text)
     assert answer == {"usable": False, "problem": AGENT_RESTART_PROBLEM, "tools": ["mail_policy"]}
+    # a later change to the policy file does not open the gate either
+    policy.write_text(json.dumps({"version": 1, "default_profile": "p", "profiles": {"p": {"accounts": {
+        "Work": {"capabilities": ["read", "draft", "send"]}}}}}))
+    runtime.reload(force=True)
+    with pytest.raises(Refused):
+        runtime.gate()
+    assert runtime.granted() == frozenset()
 
 
 def test_restart_replays_the_interpreter_command_line(monkeypatch):

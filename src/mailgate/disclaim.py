@@ -70,7 +70,7 @@ def restart_disclaimed() -> str | None:
     reason = "could not restart with its own macOS permissions (the call returned)"
     try:
         exec_disclaimed([sys.executable, *sys.orig_argv[1:]], {**os.environ, DONE: "1"})
-    except (AttributeError, OSError) as exc:
-        reason = f"could not restart with its own macOS permissions ({exc})"
+    except Exception as exc:  # any failure, including a ctypes mismatch, leaves the server closed
+        reason = f"could not restart with its own macOS permissions ({type(exc).__name__}: {exc})"
     print(f"mailgate: {reason}; offering only mail_policy", file=sys.stderr)
     return reason

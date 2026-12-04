@@ -75,3 +75,15 @@ def test_bundle_reads_the_commit_not_the_working_tree(tmp_path):
     assert entries["src/mailgate/server.py"] == committed
     assert "src/mailgate/.DS_Store" not in entries and "src/mailgate/scratch.py" not in entries
     assert sorted(n for n in entries if n.startswith("src/")) == ["src/mailgate/__init__.py", "src/mailgate/server.py"]
+
+
+def test_bundle_refuses_a_revision_that_is_not_a_commit(tmp_path):
+    import pytest
+
+    repo = _repo(tmp_path)
+    with pytest.raises(subprocess.CalledProcessError):
+        build_mcpb.bundle_entries(repo, "no-such-rev")
+    tree = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD^{tree}"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+    with pytest.raises(subprocess.CalledProcessError):
+        build_mcpb.bundle_entries(repo, tree)
