@@ -151,6 +151,13 @@ def test_state_needs_the_key_from_mail_settings(setup):
     assert bad.is_error and EXPIRED in text(bad)
 
 
+def test_the_page_key_lasts_as_long_as_the_server(setup):
+    panel = setup["panel"]
+    key = panel.open(seconds=None)
+    setup["clock"].now += 30 * 24 * 3600
+    panel.check(key)
+
+
 def test_a_key_expires_after_an_hour(setup):
     panel = setup["panel"]
     key = panel.open()

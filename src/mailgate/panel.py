@@ -13,7 +13,8 @@ the agent out of them:
 - Each call must carry a key that only the panel holds. mailgate writes a fresh key into the panel's page each
   time the app reads it, because the app does not pass a tool result's ``_meta`` on to the panel; the page is
   read by the app for the frame and never shown to the model. ``mail_settings`` also puts a key in its result's
-  ``_meta`` for apps that do pass it on. A key lasts an hour and dies with the server process.
+  ``_meta`` for apps that do pass it on. The app reads the page once per server process and reuses it, so the
+  page's key lasts as long as the process; a key from ``_meta`` lasts an hour. Every key dies with the process.
 - The server offers the panel only when the desktop extension asks for it (``MAILGATE_PANEL=1``), never to Claude
   Code or Codex, and each call checks again that the client said it can show panels.
 - A save that widens access always waits for the native dialog, which the agent cannot click.
@@ -71,12 +72,13 @@ class Panel:
         self._saves: dict[str, dict] = {}
         self._lock = threading.Lock()
 
-    def open(self) -> str:
+    def open(self, seconds: float | None = KEY_SECONDS) -> str:
+        """A new key, valid for ``seconds`` or, with None, for as long as this server process runs."""
         key = secrets.token_urlsafe(24)
         now = self._clock()
         with self._lock:
             self._keys = {k: t for k, t in self._keys.items() if t > now}
-            self._keys[key] = now + KEY_SECONDS
+            self._keys[key] = now + seconds if seconds is not None else float("inf")
         return key
 
     def check(self, key: object) -> None:
@@ -156,7 +158,9 @@ def build_apps(panel: Panel, audit: Callable[[dict], None]) -> Apps:
     def panel_page() -> str:
         # The Claude app does not pass a tool result's _meta on to the frame, so the key travels in the page.
         record("mail_settings_page", {"decision": "allowed"})
-        return page_html(panel.open())
+        # The app reads the page once per server process and reuses it for every panel, so its key lasts as long
+        # as the process does.
+        return page_html(panel.open(seconds=None))
 
     apps.add_resource(FunctionResource(uri=PANEL_URI, name="mailgate settings", mime_type=APP_MIME_TYPE,
                                        description="mailgate's settings, shown to the mailbox owner",

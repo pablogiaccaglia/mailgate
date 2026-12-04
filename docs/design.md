@@ -15,6 +15,7 @@ measurements behind the choice of read path are in `program/STATUS.md`, section 
 - [Reading Mail](#reading-mail)
 - [Changing Mail](#changing-mail)
 - [Tools](#tools)
+- [The settings panel in the Claude desktop app](#the-settings-panel-in-the-claude-desktop-app)
 - [Sending](#sending)
 - [What mail content looks like to the agent](#what-mail-content-looks-like-to-the-agent)
 - [Audit log and journal](#audit-log-and-journal)
@@ -38,6 +39,7 @@ takes in, what it produces and what it does.
 | `confirm` | a summary of the action | yes or no | Show a native macOS dialog; a timeout counts as no. |
 | `audit`, `journal` | decisions and changes | lines in two files | Log every call; record the state before every change so it can be undone. |
 | `server` | the policy and the profile name | the MCP tool list | Register only the tools the profile can use, wrap each one so expected errors become readable refusals, and write the audit line of every call. |
+| `panel` | the settings page and the owner's choices | the settings panel inside the Claude desktop app | For the desktop extension only: offer `mail_settings`, serve the settings page as an MCP Apps panel and save through the settings page's own code (see [The settings panel in the Claude desktop app](#the-settings-panel-in-the-claude-desktop-app)). |
 | `disclaim` | the server's own command line | the same process, executed again, or the reason it could not be | For the desktop extension only: execute the server again in place with responsibility disclaimed, so macOS checks mailgate's Python instead of `uv`; on failure the server offers only `mail_policy` (see [Why there are two](#why-there-are-two)). |
 
 ## Policy
@@ -343,7 +345,8 @@ forward draft therefore leaves the original's attachments out and says so in its
 ## Tools
 
 The server registers a tool only when the active profile grants that tool's capability on at least one account.
-The one exception is `mail_policy`, which is always registered.
+The exceptions are `mail_policy`, which is always registered, and the settings panel's tools, which the desktop
+extension adds (see [The settings panel in the Claude desktop app](#the-settings-panel-in-the-claude-desktop-app)).
 
 | Tool | Capability | Arguments | Returns |
 |---|---|---|---|
@@ -369,6 +372,38 @@ The tools that act on several messages, `mail_mark`, `mail_move` and `mail_trash
 `max_page_size` handles per call. Every tool carries accurate MCP annotations: `readOnlyHint` on the reading
 tools, and `destructiveHint` on `mail_trash` and `mail_send`. A client may use these hints to decide when to ask
 the person, but mailgate's protection does not depend on them.
+
+## The settings panel in the Claude desktop app
+
+The desktop extension lets the mailbox owner change the settings inside a conversation. The extension sets
+`MAILGATE_PANEL=1`, and the server then offers `mail_settings`, a tool the agent calls when the owner asks for
+mailgate's settings. The Claude app answers that call by showing the settings page in the chat as an MCP Apps
+panel, which is an HTML page the app runs in a sandboxed frame. The agent's result from `mail_settings` is a plain
+sentence that names no account.
+
+The panel talks to mailgate through four more tools, `mail_settings_state`, `mail_settings_save`,
+`mail_settings_result` and `mail_settings_open_fda`, which belong to the owner and not to the agent. They are the
+one place where a tool does not pass through the gate, because the owner's choices are not mail access. Four
+things keep the agent out of them:
+
+- **Visibility.** Each of the four carries `_meta.ui.visibility: ["app"]`, which tells the app to leave it out of
+  the model's tool list and to refuse a model's call to it. In the Claude app on the development Mac, the agent's
+  own list of mailgate tools did not include them.
+- **A key.** Every call must carry a key that only the panel holds. mailgate writes a fresh key into the panel's
+  page each time the app reads the page, which the app does once per server process; the page goes to the frame
+  and is not shown to the model. `mail_settings` also puts a key in its result's `_meta`, which the MCP Apps
+  specification keeps out of the model's context, for apps that pass it on to the panel (the Claude app does
+  not).
+- **Only where asked for.** The tools exist only when the extension asks for them, so Claude Code and Codex never
+  see them, and each call checks again that the client said it can show panels. They are not offered while the
+  server is closed after a failed restart or the policy cannot be used.
+- **The dialog.** Saving goes through the settings page's own code: a change that only narrows is written at once,
+  and a change that widens is written only after the owner clicks Save in the native dialog, which the agent
+  cannot click.
+
+A save that waits for the dialog runs in a thread, and the panel asks `mail_settings_result` for the outcome every
+two seconds, because the app may stop waiting for a tool call before the owner answers. The audit log records the
+panel's opening, the state reads and each save with its outcome, but never the key or the owner's choices.
 
 ## Sending
 
